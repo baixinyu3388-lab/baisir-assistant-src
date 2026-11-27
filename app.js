@@ -1,33 +1,35 @@
-/* 白sir 的个人助手 · v3.2 (2026-11-12)
- * 纯静态、无构建、无后端。数据只在本机 localStorage（key: baiAssistant_v2，与 v2.2 完全兼容）。
+/* 白sir 的个人助手 · v3.4.0 (2026-11-28)
+ * 纯静态、无构建、无后端。数据只在本机 localStorage（key: baiAssistant_v2）。
+ * 升级会保留课表 / 待办 / 名单，丢掉已删除的护肤字段。
  */
 (function(){
 "use strict";
 
 /* ================= 常量 ================= */
-var VERSION = "3.3.1";
+var VERSION = "3.4.0";
 var KEY = "baiAssistant_v2";          // 不要改：v2.2 的数据就在这里
-var V1KEY = "skinReset_v1";           // 更早的《护肤打卡》页
+var V1KEY = "skinReset_v1";           // 更早的《护肤打卡》页；升级时删掉，不再读入
 var UNLOCK_KEY = "baiUnlocked";       // sessionStorage：当前标签页已解锁
 var SHARECODE = "XQYKQCQM2D";         // WorkBuddy 网关参数（自有服务器上无害）
 var WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=28.155&longitude=112.935&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,is_day&hourly=uv_index,precipitation_probability,temperature_2m,apparent_temperature,weather_code&daily=uv_index_max,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=Asia%2FShanghai&forecast_days=2";
 var WX_TIMEOUT = 9000;                // 单次请求超时（国内网络到 Open-Meteo 偶尔慢）
 var WX_STALE_MIN = 30;                // 缓存超过 30 分钟，回到前台时自动刷新
 var DOW_NAMES = ["周一","周二","周三","周四","周五","周六","周日"];
-var FIXED_SLOTS = {am:1,vc:1,out:1,noon:1,sport:1,pm:1,chore:1,sleep:1};
 var TODO_TYPES = [
   {id:"notice",label:"班长通知",lead:1440,extra:120,alarms:["-P1D","-PT2H"]},
   {id:"ddl",   label:"作业 / DDL",lead:1440,extra:0,alarms:["-P1D"]},
   {id:"meet",  label:"会议 / 集合",lead:30, extra:0,alarms:["-PT30M"]},
-  {id:"pay",   label:"缴费 / 生活",lead:120,extra:0,alarms:["-PT2H"]},
-  {id:"skin",  label:"护肤",      lead:5,  extra:0,alarms:["-PT5M"]}
+  {id:"pay",   label:"缴费 / 生活",lead:120,extra:0,alarms:["-PT2H"]}
 ];
-var VIEWS = ["today","timetable","todos","skin","settings"];
-var SUBS = {todos:["list","notice","remind"], skin:["plan","checkin","kit"]};
+var LEGACY_TODO_TYPES = {
+  skin:{id:"skin",label:"护肤",lead:5,extra:0,alarms:["-PT5M"]}
+};
+var VIEWS = ["today","timetable","todos","settings"];
+var SUBS = {todos:["list","notice","remind"]};
 
-var state = null, S = null, appReady = false, fired = {}, notifTimer = null;
+var state = null, appReady = false, fired = {}, notifTimer = null;
 var TODAY, TODAY_KEY;
-var ui = {view:"today", sub:{todos:"list", skin:"plan"}, expanded:{}, ttScope:"week", ttEdit:null, ttDay:0, wxLoading:false, wxFailed:false};
+var ui = {view:"today", sub:{todos:"list"}, ttScope:"week", ttEdit:null, ttDay:0, wxLoading:false, wxFailed:false};
 var todoQuery = {scope:"all", riskSort:false, text:""};
 
 function setToday(){ TODAY = new Date(); TODAY.setHours(0,0,0,0); TODAY_KEY = fmt(TODAY); }
@@ -112,7 +114,6 @@ function sampleTimetable(){
 function defaults(){
   return {
     meta:{schema:2,migratedFrom:null,pinEnabled:false,pinHash:"",tz:"Asia/Shanghai"},
-    skin:{startDate:fmt(new Date()),days:{},checks:{},bought:{},maskOn:false,vcOn:false,uviOverride:null},
     timetable:sampleTimetable(),
     timetableIsSample:false,
     todos:[],
@@ -124,17 +125,19 @@ function defaults(){
     settings:{notifEnabled:false,lastIcsExport:null,semesterStart:"2026-09-07",totalWeeks:20,dailyReviewIcs:true}
   };
 }
-function readV1(){ try { return JSON.parse(localStorage.getItem(V1KEY) || "null"); } catch(e){ return null; } }
-function applyV1(s,v1){
-  if(!v1) return false;
-  if(v1.startDate) s.skin.startDate = v1.startDate;
-  if(v1.days) s.skin.days = v1.days;
-  if(v1.checks) s.skin.checks = v1.checks;
-  if(v1.bought) s.skin.bought = v1.bought;
-  s.skin.maskOn = !!v1.maskOn;
-  s.skin.vcOn = !!v1.vcOn;
-  if(v1.uvi === "low" || v1.uvi === "high") s.skin.uviOverride = v1.uvi;
-  return true;
+function stripSkinState(s){
+  var changed = false;
+  if(s && isObj(s) && Object.prototype.hasOwnProperty.call(s, "skin")){
+    delete s.skin;
+    changed = true;
+  }
+  try {
+    if(localStorage.getItem(V1KEY) != null){ localStorage.removeItem(V1KEY); changed = true; }
+  } catch(e){}
+  return changed;
+}
+function isBackup(obj){
+  return isObj(obj) && (isObj(obj.meta) || Array.isArray(obj.timetable) || Array.isArray(obj.todos) || isObj(obj.skin));
 }
 function load(){
   var s = defaults();
@@ -147,10 +150,7 @@ function load(){
   if(!isObj(s.classRosterInfo)) s.classRosterInfo = {};
   applyRosterSeed(s);
   s.classRoster = cleanRoster(s.classRoster);
-  if(!s.meta.migratedFrom){
-    var v1 = readV1();
-    if(v1 && applyV1(s,v1)) s.meta.migratedFrom = "skinReset_v1";
-  }
+  stripSkinState(s);
   return s;
 }
 function cleanRoster(r){
@@ -276,8 +276,6 @@ function save(){
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
   catch(e){ toast("保存失败：浏览器存储不可用（无痕模式？）"); }
 }
-function refreshRefs(){ S = state.skin; }
-
 /* ================= 天气 ================= */
 function wxCode(c){
   if(c===0) return "晴"; if(c===1||c===2) return "多云"; if(c===3) return "阴";
@@ -314,12 +312,6 @@ function wxView(j,hour){
   o.sport = false; o.ok = true; o.hour = hour;
   return o;
 }
-function effectiveUVI(w){
-  var ov = S.uviOverride;
-  if(ov === "low") return 2;
-  if(ov === "high") return 5;
-  return num(w.uvi, 0);
-}
 function dressAdvice(w){
   if(!w.ok || w.apparent === null) return "天气数据还没拿到，先看窗外；下雨就带雨衣，头盔照戴。";
   var t = w.apparent, s;
@@ -336,30 +328,15 @@ function dressAdvice(w){
   if(num(w.rh,0) >= 90) s += "；湿度高有点闷，到教室把汗按干";
   return s + "。";
 }
-function sunAdvice(uvi, sport){
-  var s;
-  if(uvi < 3) s = "UVI " + uvi.toFixed(1) + " < 3：脸可以不涂，靠头盔硬防晒就够；长时间靠窗坐仍建议涂（UVA 穿玻璃）";
-  else if(uvi < 6) s = "UVI " + uvi.toFixed(1) + "：涂 SPF30+ PA+++ 日常防晒（脸约一元硬币量），户外每 2 小时补涂";
-  else if(uvi < 8) s = "UVI " + uvi.toFixed(1) + "：上 SPF50+，加帽子，尽量避开 10–16 点";
-  else s = "UVI " + uvi.toFixed(1) + "：珀莱雅盾护 SPF50+ 或别在户外久待";
-  if(sport) s += "。今天有体育课 / 户外，盾护强防水当晚必须卸妆；没买卸妆膏就普通防晒补涂 + 帽子";
-  s += "。只看 UVI，不看晴雨。";
-  return s;
-}
-/* 首页一眼版：短句；点开看完整原文（完整版与 v2.2 一字不差） */
-function dressShort(w){
-  if(!w.ok || w.apparent === null) return "先看窗外，头盔照戴";
-  var t = w.apparent, s;
-  if(t >= 28) s = "短袖、透气"; else if(t >= 22) s = "短袖或薄长袖"; else if(t >= 16) s = "长袖 + 薄外套";
-  else if(t >= 10) s = "卫衣 / 夹克 + 长裤"; else if(t >= 5) s = "厚外套 / 薄羽绒"; else s = "羽绒 + 围巾";
-  if(w.pop >= 50 || w.precip > 0) s += " · 有雨穿雨衣";
-  return s;
-}
-function sunShort(uvi, sport){
-  var s;
-  if(uvi < 3) s = "UVI < 3 · 脸可不涂"; else if(uvi < 6) s = "SPF30+ 日常防晒"; else if(uvi < 8) s = "SPF50+ + 帽子"; else s = "盾护 SPF50+ / 少待户外";
-  if(sport) s += " · 体育课补涂";
-  return s;
+function sunTip(w){
+  if(!w.ok) return "";
+  var uvi = num(w.uvi, 0), s;
+  if(uvi < 3) s = "紫外线较弱（UVI " + uvi.toFixed(1) + "），一般不用特意防晒";
+  else if(uvi < 6) s = "紫外线中等（UVI " + uvi.toFixed(1) + "），出门注意防晒";
+  else if(uvi < 8) s = "紫外线较强（UVI " + uvi.toFixed(1) + "），做好防晒、尽量戴帽，少在 10–16 点暴晒";
+  else s = "紫外线很强（UVI " + uvi.toFixed(1) + "），少在户外久待，做好防晒和帽子";
+  if(hasSport() && uvi >= 3) s += "；今天有体育课，注意补涂或戴帽";
+  return s + "。";
 }
 function renderWeather(){
   if(!appReady) return;
@@ -373,18 +350,18 @@ function renderWeather(){
   if(has && w.rh!==null) range.push("湿度 " + w.rh + "%");
   if(has && w.wind!==null) range.push("风 " + Math.round(w.wind) + " km/h");
   $("wxRange").textContent = range.length ? range.join(" · ") : "接口连不上时显示上次缓存";
-  var uvEff = Math.round(effectiveUVI(w)*10)/10;
+  var uvEff = has ? Math.round(num(w.uvi,0)*10)/10 : null;
   var cells = [
     ["体感", has && w.apparent!==null ? Math.round(w.apparent)+"°" : "--"],
     ["降水", has ? Math.round(w.pop)+"%" : "--"],
-    ["出门 UVI", (has || S.uviOverride) ? String(uvEff) + (S.uviOverride ? "*" : "") : "--"],
-    ["UVI 峰值", has && w.uviMax!==null ? String(Math.round(w.uviMax*10)/10) : "--"]
+    ["风速", has && w.wind!==null ? Math.round(w.wind)+" km/h" : "--"],
+    ["出门 UVI", uvEff!==null ? String(uvEff) : "--"]
   ];
   $("wxStats").innerHTML = cells.map(function(c){ return "<div><dt>"+esc(c[0])+"</dt><dd>"+esc(c[1])+"</dd></div>"; }).join("");
   $("advCloth").textContent = dressAdvice(w);
-  $("advSun").textContent = sunAdvice(effectiveUVI(w), hasSport());
-  $("advClothS").textContent = dressShort(w);
-  $("advSunS").textContent = sunShort(effectiveUVI(w), hasSport());
+  var sun = sunTip(w), wrap = $("advSunWrap");
+  $("advSun").textContent = sun || "—";
+  if(wrap) wrap.hidden = !sun;
   var ft = cache.fetchedAt ? new Date(cache.fetchedAt) : null, stamp;
   if(!ft || isNaN(ft.getTime())) stamp = "暂无缓存";
   else {
@@ -393,7 +370,7 @@ function renderWeather(){
     if(!sameDay) stamp += "（不是今天的数据）";
   }
   var pre = ui.wxLoading ? "刷新中 · " : (ui.wxFailed ? (has ? "网络不通，显示上次结果 · " : "网络不通 · ") : "");
-  $("wxStamp").textContent = pre + stamp + (S.uviOverride ? " · *UVI 手动" : "");
+  $("wxStamp").textContent = pre + stamp;
   $("wxCard").classList.toggle("is-stale", !!ui.wxFailed);
   $("wxRetry").classList.toggle("spin", !!ui.wxLoading);
 }
@@ -421,7 +398,7 @@ function fetchWeather(){
   }).then(function(j){
     state.weatherCache = {data:j, fetchedAt:new Date().toISOString()};
     save(); ui.wxLoading = false; ui.wxFailed = false;
-    renderWeather(); renderTimeline();
+    renderWeather();
   }).catch(function(){
     ui.wxLoading = false; ui.wxFailed = true; renderWeather();
   });
@@ -573,74 +550,19 @@ function parseTimetableText(text){
   return {table:out, count:count};
 }
 
-/* ================= 护肤计划 / 今日时间轴（内容同 v2.2） ================= */
-function weekNo(){
-  var diff = Math.floor((TODAY - parse(S.startDate)) / 86400000);
-  return {n:Math.floor(diff/7)+1, day:diff+1, started:diff>=0};
-}
-function plan(){
-  var w = weekNo(), n = Math.max(1, Math.min(w.n, 8)), di = dowIdx(TODAY);
-  var maskDay = S.maskOn && n >= 3 && di === 5, bpoDay;
-  if(maskDay) bpoDay = false;
-  else if(n <= 2) bpoDay = (di===0||di===2||di===4||di===6);
-  else bpoDay = true;
-  return {week:n, di:di, started:w.started, day:w.day, maskDay:maskDay, bpoDay:bpoDay,
-          over:w.n>8, vc:S.vcOn, uvi:S.uviOverride};
-}
-function buildTimeline(){
-  var p = plan(), sc = deriveSchedule(p.di), w = wxView(state.weatherCache.data, outHour());
-  var uv = effectiveUVI(w), sport = hasSport();
-  var sun = sunAdvice(uv, sport), cloth = dressAdvice(w);
-  var rows = [];
-  rows.push({key:"am", min:sc.wake+5, time:hhmm(sc.wake+5), sub:"起床 +5 分", tag:"早 · 90 秒", cls:"",
-    title:"清水 + 保湿 + 看 UVI",
-    desc:"清水冲脸 10 秒，毛巾<b>按压</b>吸干不来回擦 → 保湿乳薄涂 → " + esc(sun)});
-  if(p.vc) rows.push({key:"vc", min:sc.wake+8, time:hhmm(sc.wake+8), sub:"解冻后", tag:"VC · 每周 2 次", cls:"",
-    title:"20% VC 3–4 滴（仅早上）",
-    desc:"清水后、保湿前，等 1–2 分钟。<b>不是每天用</b>，自己挑 2 天；晚上照常 BPO，永不同一步。颜色变橙棕立刻停用。"});
-  rows.push({key:"out", min:sc.out, time:hhmm(sc.out), sub:"出门", tag:"通勤", cls:"gray",
-    title:"戴头盔 + 到了擦干汗",
-    desc:esc(cloth) + " 骑电动车<b>头盔必戴</b>（交警查）、别载成年人、走非机动车道。到教室把额头 / 下巴的汗按干。"});
-  var seen = {};
-  for(var i=0;i<sc.courses.length;i++){
-    var c = sc.courses[i], base = "cls@" + c.start;
-    seen[base] = (seen[base] || 0) + 1;
-    rows.push({key:(seen[base] === 1 ? base : base + "#" + seen[base]), min:toMin(c.start), end:toMin(c.end), time:c.start, sub:"上课", tag:(c.tag?c.tag:"课程"), cls:(c.tag?"warn":"course"),
-      title:esc(c.name), place:(c.place ? esc(c.place) + " · " : "") + esc(c.start) + "–" + esc(c.end),
-      desc:"到教室先擦干汗再坐定" + (c.tag ? "；<b>户外课</b>按出门条目的防晒建议补涂" : "") + "。"});
-  }
-  rows.push({key:"noon", min:750, time:"12:30", sub:"午间", tag:"可不洗", cls:"gray",
-    title:"油了就清水冲一下",
-    desc:"中午<b>不用洗面奶</b>。下午有体育课 / 长时间户外且 UVI ≥ 3，才补涂一次防晒。"});
-  if(sport) rows.push({key:"sport", min:null, time:"体育课", sub:"按需", tag:"户外", cls:"warn",
-    title:"珀莱雅盾护 SPF50+ 只给户外",
-    desc:"强防水、含乙醇，<b>用了当晚必须先卸妆</b>；你没买卸妆膏，更省事的做法是普通防晒补涂 + 帽子。<span class='hi'>别天天用</span>。"});
-  var nt, nd, ng;
-  if(p.maskDay){ nt="洁面 → 白云山泥膜 → 保湿"; nd="只 T 区 / 闭口处，避开脓头破口，按说明停留后洗掉 → <b>只保湿</b>。<span class='hi'>今晚不涂 BPO</span>。"; ng="周六 · 泥膜日"; }
-  else if(p.bpoDay){ nt="洁面 → BPO 点涂 → 保湿"; nd="科颜氏男士洁面 + 冷水，指腹轻带 30 秒 → <b>完全擦干</b> → 2.5% 过氧苯甲酰<b>只点涂</b>红肿 / 脓头 → 保湿乳。会漂白枕巾衣领，别挤。"; ng="今晚 · 药膏日"; }
-  else { nt="洁面 → 保湿（休息一晚）"; nd="隔天用药的第 1–2 周，休息日什么都不加。<span class='hi'>别补酸、别磨砂、别补涂加量</span>。"; ng="今晚 · 休息日"; }
-  rows.push({key:"pm", min:1290, time:"21:30", sub:"主战场", tag:ng, cls:"night", title:nt, desc:nd});
-  rows.push({key:"chore", min:1320, time:"22:00", sub:"顺手", tag:"每周 2 次", cls:"gray",
-    title:"枕巾 / 头盔内衬 + 21:00 看明天待办",
-    desc:"枕巾每周换 1–2 次，头盔内衬勤洗。三支 UNO 放洗澡用（后背 / 胸口 / 脖子）；<b>蓝管 SCRUB 不上脸</b>。"});
-  rows.push({key:"sleep", min:1410, time:"23:30", sub:"收工", tag:"别熬夜", cls:"gray",
-    title:"睡够，比多涂一层有用",
-    desc:"8 周见效有一半靠作息和防晒。表皮代谢周期约 28 天，<b>一周两三次爆改不存在</b>。"});
-  return rows;
-}
-
 /* ================= 渲染：今日 ================= */
+var TICK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 function greeting(){
   var h = new Date().getHours();
-  if(h < 5) return "夜深了，白sir";
+  if(h < 6) return "这么早，白sir";
   if(h < 11) return "早上好，白sir";
   if(h < 14) return "中午好，白sir";
   if(h < 18) return "下午好，白sir";
   return "晚上好，白sir";
 }
 function renderHeader(){
-  var p = plan(), sc = deriveSchedule(p.di), tw = currentTeachingWeek();
-  $("todayDate").textContent = (TODAY.getMonth()+1) + "月" + TODAY.getDate() + "日 · " + DOW_NAMES[p.di];
+  var di = dowIdx(TODAY), sc = deriveSchedule(di), tw = currentTeachingWeek();
+  $("todayDate").textContent = (TODAY.getMonth()+1) + "月" + TODAY.getDate() + "日 · " + DOW_NAMES[di];
   $("hToday").textContent = greeting();
   $("todayLine").innerHTML = sc.noCourse
     ? "今天没课 · 起床 <b>" + hhmm(sc.wake) + "</b> · 出门 <b>" + hhmm(sc.out) + "</b>"
@@ -648,67 +570,59 @@ function renderHeader(){
   var chips = [];
   chips.push({cls:"", t: tw.valid ? ("教学周 第 " + tw.n + " 周 · " + (tw.parity === "odd" ? "单周" : "双周"))
     : (tw.reason === "after" ? "学期已结束" : (tw.reason === "before" ? "学期还没开始" : "周次未设置"))});
-  chips.push({cls:"", t: p.started ? (p.over ? "护肤 8 周已走完，来复盘" : "护肤 第 " + p.week + " 周 · 第 " + p.day + " 天")
-    : "护肤计划 " + Math.abs(p.day-1) + " 天后开始"});
-  chips.push({cls:"hot", t: !p.started ? "计划尚未开始" : (p.maskDay ? "今晚 泥膜日" : (p.bpoDay ? "今晚 药膏日" : "今晚 休息日"))});
+  if(sc.hasEarly) chips.push({cls:"hot", t:"有早八"});
+  if(hasSport()) chips.push({cls:"", t:"今天有体育课"});
   $("todayChips").innerHTML = chips.map(function(c){ return '<span class="chip '+c.cls+'">'+esc(c.t)+'</span>'; }).join("");
 }
-function renderTonight(){
-  var p = plan(), t = $("tonightTitle"), d = $("tonightDesc"), g = $("tonightTag");
-  if(!p.started){ t.textContent = "计划还没开始"; g.textContent = "未开始";
-    d.textContent = "先把两件必买的备齐（2.5% 过氧苯甲酰 + 不防水日常防晒）；想今天就开打，到「设置 → 护肤计划」把开始日改成今天。"; return; }
-  if(p.maskDay){ t.textContent = "洁面 → 白云山泥膜 → 保湿"; g.textContent = "泥膜日";
-    d.textContent = "只涂 T 区 / 闭口处，避开脓头和破口；今晚不涂 BPO，和药膏至少隔 24 小时。一周就这一次。"; }
-  else if(p.bpoDay){ t.textContent = "洁面 → BPO 点涂 → 保湿"; g.textContent = "药膏日";
-    d.textContent = "科颜氏洁面 + 冷水轻带 30 秒，完全擦干后，2.5% 过氧苯甲酰只点涂红肿 / 脓头，不全脸，待吸收再保湿。"; }
-  else { t.textContent = "洁面 → 保湿（休息一晚）"; g.textContent = "休息日";
-    d.textContent = "第 1–2 周隔天用药，休息日什么都不加。别因为「今天没涂药」就补个酸或磨砂，休息本身就是治疗。"; }
-}
-function nextRowKey(rows){
-  var nm = nowMin();
-  for(var i=0;i<rows.length;i++){
-    var r = rows[i];
-    if(r.min === null || S.checks[TODAY_KEY + "|" + r.key]) continue;
-    var end = typeof r.end === "number" ? r.end : r.min + 30;
-    if(end >= nm) return r.key;
+function lessonListHtml(cs, markNow){
+  if(!cs.length) return '<p class="empty">没课</p>';
+  var nm = nowMin(), nextIdx = -1, i, c, past, isNext, cls;
+  if(markNow){
+    for(i=0;i<cs.length;i++){ if(toMin(cs[i].end) > nm){ nextIdx = i; break; } }
   }
-  return null;
+  var html = '<ul class="tt-lessons">';
+  for(i=0;i<cs.length;i++){
+    c = cs[i];
+    past = markNow && toMin(c.end) <= nm;
+    isNext = markNow && i === nextIdx;
+    cls = "home-lesson" + (past ? " past" : "") + (isNext ? " next" : "");
+    html += '<li class="'+cls+'">'+
+      '<span class="tt-tm"><b>'+esc(c.start)+'</b><small>'+esc(c.end)+'</small></span>'+
+      '<span class="tt-nm"><b>'+esc(c.name)+'</b>'+(c.place ? '<small>'+esc(c.place)+'</small>' : '')+'</span>'+
+      (isNext ? '<span class="tag tag-next">下一节</span>' : '')+
+      (c.tag ? '<span class="tag warn">'+esc(c.tag)+'</span>' : '')+
+      '</li>';
+  }
+  return html + '</ul>';
 }
-var TICK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-function renderTimeline(){
+function renderTodayTimetable(){
   if(!appReady) return;
-  var rows = buildTimeline(), nk = nextRowKey(rows), html = "";
-  for(var i=0;i<rows.length;i++){
-    var r = rows[i], k = TODAY_KEY + "|" + r.key, on = !!S.checks[k], open = !!ui.expanded[r.key];
-    var id = "tld-" + i, plain = String(r.title).replace(/<[^>]+>/g,"");
-    html += '<li class="tl-row '+r.cls+(on?' done':'')+(r.key===nk?' next':'')+'">'+
-      '<div class="tl-time"><b>'+esc(r.time)+'</b><small>'+esc(r.sub)+'</small></div>'+
-      '<div class="tl-card">'+
-        '<button type="button" class="tl-main" data-act="tl-expand" data-key="'+esc(r.key)+'" aria-expanded="'+open+'" aria-controls="'+id+'">'+
-          '<span class="tl-tags">'+(r.key===nk?'<span class="tag tag-next">下一步</span>':'')+'<span class="tag">'+esc(r.tag)+'</span></span>'+
-          '<span class="tl-title">'+r.title+'</span>'+
-          (r.place ? '<span class="tl-place">'+r.place+'</span>' : '')+
-        '</button>'+
-        '<button type="button" class="tick'+(on?' on':'')+'" data-act="check" data-key="'+esc(r.key)+'" aria-pressed="'+on+'" aria-label="'+(on?'取消完成：':'标记完成：')+esc(plain)+'">'+TICK_SVG+'</button>'+
-        '<div class="tl-desc" id="'+id+'"'+(open?'':' hidden')+'>'+r.desc+'</div>'+
-      '</div></li>';
+  var di = dowIdx(TODAY), todayCs = getDayCourses(di), nm = nowMin();
+  var box = $("todayLessons");
+  if(!todayCs.length) box.innerHTML = '<p class="empty">今天没课。完整课表可以改时间、加课。</p>';
+  else box.innerHTML = lessonListHtml(todayCs, true);
+  var nextWrap = $("nextLessons"), nextList = $("nextLessonList"), nextHint = $("nextHint");
+  var showNext = !todayCs.length || toMin(todayCs[todayCs.length-1].end) <= nm;
+  var found = false;
+  if(showNext){
+    for(var n=1;n<7;n++){
+      var i = (di + n) % 7, arr = getDayCourses(i);
+      if(!arr.length) continue;
+      var label = n === 1 ? "明天" : DOW_NAMES[i];
+      $("hNext").textContent = "接下来 · " + label;
+      nextHint.textContent = arr.length + " 节课";
+      nextList.innerHTML = lessonListHtml(arr, false);
+      nextWrap.hidden = false;
+      found = true;
+      break;
+    }
   }
-  $("timeline").innerHTML = html;
-  renderRing(rows);
-}
-function renderRing(rows){
-  rows = rows || buildTimeline();
-  var done = 0, total = 0;
-  for(var i=0;i<rows.length;i++){
-    if(!FIXED_SLOTS[rows[i].key]) continue;
-    total++;
-    if(S.checks[TODAY_KEY + "|" + rows[i].key]) done++;
+  if(!found){
+    nextWrap.hidden = true;
+    nextList.innerHTML = "";
   }
-  var pct = total ? Math.round(done/total*100) : 0, C = 163.36;
-  $("ringPct").textContent = pct + "%";
-  $("ringArc").setAttribute("stroke-dashoffset", String(C*(1-pct/100)));
-  $("ring").setAttribute("aria-label", "今日完成 " + done + " / " + total + " 项");
 }
+
 function renderSoon(){
   renderNoticeEntry();
   renderColDash();
@@ -749,83 +663,6 @@ function renderColDash(){
   box.innerHTML = '<div class="block-head"><h2 id="hColDash">收齐统计</h2><span class="muted">' + list.length + ' 条进行中</span></div>' + items;
 }
 
-/* ================= 渲染：护肤 ================= */
-function renderWeek(){
-  var p = plan(), html = "";
-  for(var i=0;i<7;i++){
-    var main, pill, pcls, extra;
-    var mask = S.maskOn && p.week >= 3 && i === 5;
-    var bpo = mask ? false : (p.week <= 2 ? (i===0||i===2||i===4||i===6) : true);
-    if(mask){ main="白云山双酸泥膜"; pill="解冻后"; pcls="warn"; extra="只 T 区 / 闭口，避开脓头；当晚不涂 BPO，之后只保湿"; }
-    else if(bpo){ main="2.5% BPO 点涂"; pill="药膏日"; pcls=""; extra="洁面 → 完全擦干 → 点涂红肿 / 脓头 → 保湿"; }
-    else { main="洁面 + 保湿，休息"; pill="休息日"; pcls="rest"; extra="什么都不加，别补酸、别磨砂"; }
-    if(i===5 && !mask) extra += "；洗澡时用 UNO BLACK 洗后背 / 胸口";
-    if(i===6) extra += "；周日晚上花 1 分钟填打卡和复盘";
-    html += '<li class="wp-row'+(i===p.di?' today':'')+'"><div class="wp-day"><b>'+DOW_NAMES[i]+'</b>'+(i===p.di?'<small>今天</small>':'')+'</div>'+
-      '<div class="wp-main"><div class="wp-title"><span class="tag '+pcls+'">'+pill+'</span><b>'+main+'</b></div><p>'+extra+'</p></div></li>';
-  }
-  $("weekBody").innerHTML = html;
-  $("skinSub").textContent = (p.started ? (p.over ? "8 周已走完，来复盘。" : "第 " + p.week + " 周 · " + (p.week <= 2 ? "隔天用药" : "每晚用药") + "。") : "计划还没开始。") + "医学结论一字未改，先压红肿痘，再谈提亮变白。";
-  $("maskToggle").checked = !!S.maskOn;
-  $("vcToggle").checked = !!S.vcOn;
-}
-var BUY = [
-  {id:"bpo",tag:"必买",must:true,name:"2.5% 过氧苯甲酰凝胶",
-   desc:"认成分不认牌子；常见班赛多为 5%，新手别直接上。药店买，首次先问药师。",price:"20–50 元"},
-  {id:"sun",tag:"必买",must:true,name:"轻薄非致痘、不防水日常防晒",
-   desc:"SPF30+ PA+++ 起，标非致痘；普通洁面就能洗净，顺带省掉至本卸妆膏 113.9 元。",price:"50–100 元"},
-  {id:"lotion",tag:"可选",must:false,name:"清爽保湿乳 / 凝胶",
-   desc:"含神经酰胺或泛醇、无香精。科颜氏那罐霜太闷再换，不闷就不用买。",price:"60–120 元"}
-];
-function renderBuy(){
-  $("buyGrid").innerHTML = BUY.map(function(b){
-    var on = !!S.bought[b.id];
-    return '<article class="card buy-card'+(b.must?' must':'')+(on?' got':'')+'">'+
-      '<span class="tag '+(b.must?'solid':'rest')+'">'+b.tag+'</span><h3>'+b.name+'</h3><p>'+b.desc+'</p>'+
-      '<p class="price">'+b.price+' <small>参考价</small></p>'+
-      '<button type="button" class="btn btn-block'+(on?' btn-done':'')+'" data-act="buy" data-id="'+b.id+'" aria-pressed="'+on+'">'+(on?'已买到 ✓':'标记已买')+'</button></article>';
-  }).join("");
-}
-var STOCK = [
-  ["ok","照常用","科颜氏男士洁面啫喱","氨基酸复配、无皂基，每天早晚主力，不用重买"],
-  ["ok","照常用","科颜氏男士活力保湿霜","晚间薄涂；油皮也要保湿，太闷再换清爽款"],
-  ["mid","降频","珀莱雅盾护 SPF50+","只给体育课 / 长时间户外。强防水必须卸妆，天天用容易闷痘"],
-  ["ok","薄涂","完美芦荟胶","晒后、剃须后局部薄涂舒缓。不祛痘、不厚涂、别和药膏同涂"],
-  ["mid","洗身体","UNO BLACK ×2","皂基 + 炭 + 薄荷醇，主要洗澡；上脸最多每周 1 次只 T 区"],
-  ["no","别上脸","UNO SCRUB ×1（蓝管）","双重物理磨砂，有痘的脸磨了容易破、留黑痘印。洗澡消耗掉"],
-  ["no","暂停","白云山双酸泥膜","见「本周计划」Q1：最早第 3 周、条件够了、周六晚、每周 1 次"],
-  ["no","暂停","Timeless 20% VC","先看颜色，橙棕就扔；没变色也等 BPO 耐受后再早上用"],
-  ["hold","先别买","烟酰胺精华","排最后，8 周复盘痘稳了再加（2%–5% 起步）"],
-  ["mid","只身体","美康粉黛防晒 / 艾草纯露","粉黛涂脖子手臂不上脸；纯露别湿敷"],
-  ["hold","不用买","至本卸妆膏 / kc / kvcc 胶原膜","换成不防水日常防晒就省掉卸妆；械字号敷料不是日常面霜"],
-  ["hold","不用","宝宝油 / 生理盐水湿敷棉","搓出来的「油脂粒」是搓泥，不是脏东西；整套抖音流程已删"]
-];
-function renderStock(){
-  $("stockGrid").innerHTML = STOCK.map(function(s){
-    return '<div class="stock-item"><i class="dot '+s[0]+'" aria-hidden="true"></i><div><span class="lab lab-'+s[0]+'">'+s[1]+'</span><b>'+s[2]+'</b><p>'+s[3]+'</p></div></div>';
-  }).join("");
-}
-function renderGrid(){
-  var start = parse(S.startDate), html = '<div class="g-row g-head"><span></span>';
-  for(var h=0;h<7;h++) html += "<span>"+DOW_NAMES[dowIdx(addDays(start,h))].replace("周","")+"</span>";
-  html += "</div>";
-  var total = 0;
-  for(var w=0;w<8;w++){
-    html += '<div class="g-row"><span class="g-wk">W'+(w+1)+'</span>';
-    for(var d=0;d<7;d++){
-      var day = addDays(start, w*7+d), key = fmt(day);
-      var on = !!S.days[key]; if(on) total++;
-      var isToday = key === TODAY_KEY, future = day > TODAY;
-      html += '<button type="button" class="cell'+(on?' on':'')+(isToday?' today':'')+(future?' future':'')+'" data-act="day" data-day="'+key+'" aria-pressed="'+on+'" aria-label="'+md(day)+(on?' 已完成':' 未打卡')+(isToday?'（今天）':'')+'">'+
-              '<span class="d">'+md(day)+'</span>'+TICK_SVG+'</button>';
-    }
-    html += "</div>";
-  }
-  $("grid8").innerHTML = html;
-  $("totalDone").textContent = total;
-  $("totalPct").textContent = Math.round(total/56*100) + "%";
-}
-
 /* ================= 渲染：课表 ================= */
 function renderTimetable(){
   if(!appReady) return;
@@ -853,7 +690,7 @@ function renderTimetable(){
     html += '<article class="card tt-day'+(i===di?' today':'')+'">'+
       '<header class="tt-head"><h2>'+DOW_NAMES[i]+(i===di?' <span class="tag tag-next">今天</span>':'')+(n===1?' <span class="tag rest">明天</span>':'')+'</h2>'+
       '<span class="muted">'+(activeCount ? (sc.hasEarly ? '早八 · ' : '') + '起床 ' + hhmm(sc.wake) : '本周没课')+'</span></header>'+
-      (items ? '<ul class="tt-lessons">'+items+'</ul>' : '<p class="empty">'+(all.length ? '本周没有要上的课。' : '没课，晚间护肤仍固定 21:30。')+'</p>')+
+      (items ? '<ul class="tt-lessons">'+items+'</ul>' : '<p class="empty">'+(all.length ? '本周没有要上的课。' : '没课。')+'</p>')+
       '<button type="button" class="tt-add" data-act="tt-new" data-di="'+i+'">+ 在'+DOW_NAMES[i]+'加一节</button>'+
       '</article>';
   }
@@ -1675,6 +1512,7 @@ var RISK_ORDER = {red:4,orange:3,yellow:2,blue:1};
 /* ================= 待办 ================= */
 function typeById(id){
   for(var i=0;i<TODO_TYPES.length;i++) if(TODO_TYPES[i].id === id) return TODO_TYPES[i];
+  if(LEGACY_TODO_TYPES[id]) return LEGACY_TODO_TYPES[id];
   return TODO_TYPES[1];
 }
 function leadText(m){
@@ -1985,7 +1823,7 @@ function checkNotifs(){
   var d = new Date();
   if(d.getHours() === 21 && d.getMinutes() < 2){
     var rk = "review|" + fmt(d);
-    if(!fired[rk]){ fired[rk] = 1; pushNotif("21:00 每日复盘", "检查明天有没有待办，没有就补上；顺便填今天的打卡格。"); }
+    if(!fired[rk]){ fired[rk] = 1; pushNotif("21:00 每日复盘", "检查明天有没有待办，没有就补上；顺便翻一眼班级群。"); }
   }
 }
 
@@ -2012,7 +1850,6 @@ function unlockApp(){
   root.innerHTML = "";
   root.appendChild($("appTpl").content.cloneNode(true));
   appReady = true;
-  refreshRefs();
   bindEvents(); fillTypeSelect(); route(); renderAll();
   fetchWeather(); startNotif();
 }
@@ -2034,8 +1871,6 @@ function lockNow(){
 /* ================= 设置 / 数据 ================= */
 function renderSettings(){
   if(!appReady) return;
-  $("startDate").value = S.startDate;
-  setPressed(qsa("#uviSeg button"), function(b){ return b.getAttribute("data-uvi") === (S.uviOverride || "auto"); });
   $("pinState").textContent = state.meta.pinEnabled ? "口令已开启 · 防误入，不是加密" : "口令未开启 · 链接别外传";
   $("semesterStart").value = state.settings.semesterStart || "";
   $("totalWeeks").value = num(state.settings.totalWeeks, 20);
@@ -2058,7 +1893,7 @@ function importTimetableOnly(file){
     if(!isObj(obj) || !Array.isArray(obj.timetable) || obj.timetable.length !== 7)
       throw new Error("不是课表备份（需要 7 天 timetable）");
     if(obj.kind && obj.kind !== "baisir-timetable-only") throw new Error("备份类型不符");
-    if(!window.confirm("只替换课表和学期设置，打卡 / 待办 / PIN / 天气缓存全部保留。确定？")) return;
+    if(!window.confirm("只替换课表和学期设置，待办 / 名单 / PIN / 天气缓存全部保留。确定？")) return;
     state.timetable = obj.timetable;
     state.timetableIsSample = false;
     if(isObj(obj.settings)){
@@ -2074,7 +1909,7 @@ function exportJSON(){
 }
 function importJSON(file){
   readJSONFile(file, function(obj){
-    if(!isObj(obj) || !isObj(obj.skin)) throw new Error("不是本助手的备份");
+    if(!isBackup(obj)) throw new Error("不是本助手的备份");
     if(!window.confirm("导入会整体覆盖这台设备现有数据，确定？")) return;
     state = fill(obj, defaults());
     if(!Array.isArray(state.timetable) || state.timetable.length !== 7) state.timetable = sampleTimetable();
@@ -2084,7 +1919,8 @@ function importJSON(file){
     if(!isObj(state.classRosterInfo)) state.classRosterInfo = {};
     applyRosterSeed(state);
     state.classRoster = cleanRoster(state.classRoster);
-    refreshRefs(); save();
+    stripSkinState(state);
+    save();
     if(state.meta.pinEnabled) ssSet(UNLOCK_KEY,"1");   // 当前标签页保持解锁，不被导入的口令锁在外面
     renderAll(); toast("导入完成，数据已还原");
   });
@@ -2095,7 +1931,7 @@ function go(view, sub){
   var h = "#/" + view + (sub ? "/" + sub : "");
   if(location.hash !== h) location.hash = h; else route();
 }
-var LEGACY = {checkin:["skin","checkin"], skin:["skin",null], todos:["todos",null], timetable:["timetable",null], settings:["settings",null], today:["today",null]};
+var LEGACY = {checkin:["today",null], skin:["today",null], todos:["todos",null], timetable:["timetable",null], settings:["settings",null], today:["today",null]};
 function route(){
   if(!appReady) return;
   var parts = String(location.hash || "").replace(/^#\/?/,"").split("/");
@@ -2122,37 +1958,15 @@ function route(){
     qsa('.subview[data-sub^="'+view+':"]').forEach(function(el){ el.hidden = el.getAttribute("data-sub") !== view + ":" + cur; });
   });
   if(changed) window.scrollTo(0,0);
-  document.title = ({today:"今日",timetable:"课表",todos:"待办",skin:"护肤",settings:"设置"})[v] + " · 白sir 的个人助手";
+  document.title = ({today:"今日",timetable:"课表",todos:"待办",settings:"设置"})[v] + " · 白sir 的个人助手";
 }
 
 /* ================= 事件（模板克隆后绑定一次，统一委托） ================= */
 function onAction(el){
   var act = el.getAttribute("data-act"), id = el.getAttribute("data-id"), t;
   switch(act){
-    case "check":
-      var k = TODAY_KEY + "|" + el.getAttribute("data-key");
-      S.checks[k] = !S.checks[k]; save(); renderTimeline();
-      if(S.checks[k] && navigator.vibrate) try { navigator.vibrate(8); } catch(_){}
-      break;
-    case "tl-expand":
-      var key = el.getAttribute("data-key"); ui.expanded[key] = !ui.expanded[key];
-      el.setAttribute("aria-expanded", String(!!ui.expanded[key]));
-      var d = $(el.getAttribute("aria-controls")); if(d) d.hidden = !ui.expanded[key];
-      break;
     case "wx-refresh": fetchWeather(); break;
-    case "adv-toggle":
-      var open = el.getAttribute("aria-expanded") !== "true";
-      el.setAttribute("aria-expanded", String(open));
-      el.querySelector(".adv-more").textContent = open ? "收起" : "展开完整建议";
-      break;
     case "sub": go(el.getAttribute("data-view-sub"), el.getAttribute("data-v")); break;
-    case "uvi":
-      var v = el.getAttribute("data-uvi"); S.uviOverride = (v === "auto") ? null : v;
-      save(); renderSettings(); renderWeather(); renderTimeline();
-      toast(v === "auto" ? "紫外线回到自动（按天气）" : "已手动覆盖紫外线");
-      break;
-    case "buy": S.bought[id] = !S.bought[id]; save(); renderBuy(); break;
-    case "day": var dk = el.getAttribute("data-day"); S.days[dk] = !S.days[dk]; save(); renderGrid(); break;
     /* 课表 */
     case "tt-scope": ui.ttScope = el.getAttribute("data-v"); renderTimetable(); break;
     case "tt-new": openCourseSheet(el.hasAttribute("data-di") ? +el.getAttribute("data-di") : dowIdx(TODAY)); break;
@@ -2254,12 +2068,6 @@ function onAction(el){
     case "lock-now": lockNow(); break;
     case "json-export": exportJSON(); break;
     case "json-import": $("jsonFile").click(); break;
-    case "remigrate":
-      var v1 = readV1();
-      if(!v1){ toast("没找到旧《护肤打卡》页的数据"); return; }
-      if(!window.confirm("会用旧页的打勾和开关覆盖本页记录，确定？")) return;
-      applyV1(state, v1); state.meta.migratedFrom = "skinReset_v1";
-      save(); renderAll(); toast("已重新导入旧页数据"); break;
   }
 }
 function bindEvents(){
@@ -2304,12 +2112,9 @@ function bindEvents(){
     switch(id){
       case "tdType": updateLeadHint(); break;
       case "ntMode": case "ntStrict": ntOnField(id); break;
-      case "maskToggle": S.maskOn = el.checked; save(); renderAll(); toast(el.checked ? "周六泥膜日已开启（第 3 周起生效）" : "泥膜日已关闭"); break;
-      case "vcToggle": S.vcOn = el.checked; save(); renderAll(); toast(el.checked ? "早间流程已加入 VC" : "VC 已从早间流程移除"); break;
       case "dailyReviewIcs":
         state.settings.dailyReviewIcs = el.checked; save(); renderReminders();
         toast(el.checked ? "已写入 .ics，导出后生效" : "已从 .ics 移除"); break;
-      case "startDate": if(el.value){ S.startDate = el.value; save(); renderAll(); toast("开始日已改为 " + el.value); } break;
       case "semesterStart": if(el.value){ state.settings.semesterStart = el.value; save(); renderAll(); } break;
       case "totalWeeks":
         var v = Math.max(1, Math.min(60, parseInt(el.value,10) || 20));
@@ -2324,15 +2129,14 @@ function bindEvents(){
 /* ================= 总渲染 / 启动 ================= */
 function renderAll(){
   if(!appReady) return;
-  renderHeader(); renderTonight(); renderTimeline(); renderSoon(); renderWeather();
-  renderWeek(); renderBuy(); renderStock(); renderGrid();
+  renderHeader(); renderTodayTimetable(); renderSoon(); renderWeather();
   renderTimetable(); renderTodos(); renderReminders(); renderSettings(); renderNoticeLog(); renderRosterAll();
 }
 function onResume(){
   if(!appReady || document.visibilityState === "hidden") return;
   var prev = TODAY_KEY; setToday();
-  if(prev !== TODAY_KEY){ ui.expanded = {}; renderAll(); }   // 跨过零点：自动换成新的一天
-  else { renderHeader(); renderTimeline(); renderSoon(); }
+  if(prev !== TODAY_KEY){ renderAll(); }   // 跨过零点：自动换成新的一天
+  else { renderHeader(); renderTodayTimetable(); renderSoon(); }
   if(weatherIsStale()) fetchWeather();
 }
 /* 跟随系统深浅色：CSS 用 prefers-color-scheme 自动切；这里只同步浏览器 / 状态栏的 theme-color */
@@ -2343,7 +2147,7 @@ function syncThemeColor(){
   document.documentElement.setAttribute("data-scheme", dark ? "dark" : "light");
 }
 function boot(){
-  state = load(); refreshRefs(); save();   // 落盘一次性迁移结果
+  state = load(); save();   // 落盘一次性迁移结果（含删除护肤字段）
   if($("tdTitle")) $("tdTitle").addEventListener("input", suggestTdCollect);
   if($("tdType")) $("tdType").addEventListener("change", function(){ updateLeadHint(); suggestTdCollect(); });
   if($("tdCollect")) $("tdCollect").addEventListener("change", function(){ tdCollectTouched = true; });

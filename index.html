@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest?sharecode=XQYKQCQM2D">
 <link rel="icon" href="icon.svg?sharecode=XQYKQCQM2D" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?sharecode=XQYKQCQM2D">
-<link rel="stylesheet" href="styles.css?sharecode=XQYKQCQM2D&amp;v=3.3.1">
+<link rel="stylesheet" href="styles.css?sharecode=XQYKQCQM2D&amp;v=3.4.0">
 </head>
 <body>
 
@@ -54,13 +54,10 @@
     <a class="tab" href="#/todos" data-tab="todos">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/></svg>
       <span>待办</span><i class="tab-dot" id="todoDot" hidden></i></a>
-    <a class="tab" href="#/skin" data-tab="skin">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3.5 4.2 6 7.4 6 10.5a6 6 0 0 1-12 0C6 10.4 8.5 7.2 12 3z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/></svg>
-      <span>护肤</span></a>
     <a class="tab" href="#/settings" data-tab="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       <span>设置</span></a>
-    <p class="brand-foot">v3.3.1 · 数据只在本机</p>
+    <p class="brand-foot">v3.4.0 · 数据只在本机</p>
   </nav>
 
   <main class="main" id="main" tabindex="-1">
@@ -73,24 +70,17 @@
           <h1 id="hToday">今天</h1>
           <p class="today-line" id="todayLine">—</p>
         </div>
-        <div class="ring" id="ring" role="img" aria-label="今日完成度">
-          <svg viewBox="0 0 64 64" aria-hidden="true">
-            <circle cx="32" cy="32" r="26" class="ring-bg"/>
-            <circle cx="32" cy="32" r="26" class="ring-fg" id="ringArc" stroke-dasharray="163.36" stroke-dashoffset="163.36"/>
-          </svg>
-          <span class="ring-val"><b id="ringPct">0%</b><small>完成</small></span>
-        </div>
       </header>
       <div class="chip-row" id="todayChips"></div>
       <article class="card col-dash" id="colDash" hidden aria-labelledby="hColDash"></article>
       <div class="nt-entry" id="ntEntry"></div>
 
       <div class="today-grid">
-        <!-- 天气 -->
+        <!-- 天气 + 穿衣建议：打开就能看到，不用再点一次 -->
         <article class="card wx" id="wxCard" aria-labelledby="wxTitle">
           <div class="wx-head">
             <div>
-              <h2 class="sr-only" id="wxTitle">天气</h2>
+              <h2 class="sr-only" id="wxTitle">天气与穿衣</h2>
               <p class="wx-loc">长沙岳麓 · 中南大学南校区</p>
               <div class="wx-now">
                 <span class="wx-temp" id="wxTemp">--°</span>
@@ -102,38 +92,40 @@
             </button>
           </div>
           <dl class="wx-stats" id="wxStats"></dl>
-          <button type="button" class="advice" data-act="adv-toggle" aria-expanded="false" aria-label="穿衣与防晒建议，点按展开或收起">
-            <span class="adv adv-cloth"><b aria-hidden="true">穿</b><span><span class="adv-short" id="advClothS">—</span><span class="adv-full" id="advCloth">—</span></span></span>
-            <span class="adv adv-sun"><b aria-hidden="true">晒</b><span><span class="adv-short" id="advSunS">—</span><span class="adv-full" id="advSun">—</span></span></span>
-            <span class="adv-more">展开完整建议</span>
-          </button>
+          <div class="advice" aria-label="穿衣建议">
+            <div class="adv adv-cloth"><b aria-hidden="true">穿</b><span id="advCloth">—</span></div>
+            <div class="adv adv-sun" id="advSunWrap"><b aria-hidden="true">晒</b><span id="advSun">—</span></div>
+          </div>
           <p class="wx-foot"><span id="wxStamp">—</span><span>数据 Open-Meteo</span></p>
         </article>
 
-        <!-- 时间轴 -->
-        <article class="today-timeline" aria-labelledby="hTl">
+        <!-- 今日 / 接下来的课 -->
+        <article class="card today-tt" aria-labelledby="hTl">
           <div class="block-head">
-            <h2 id="hTl">今日行程</h2>
-            <span class="muted" id="tlHint">点标题看细节，点圆圈打勾</span>
+            <h2 id="hTl">今日课表</h2>
+            <a class="link" href="#/timetable">完整课表 ›</a>
           </div>
-          <ol class="tl" id="timeline"></ol>
-          <details class="help">
-            <summary>为什么早上不用洗面奶？</summary>
-            <p>清洁靠表面活性剂，不靠水温。宿舍冷水完全够用，别跑楼梯打热水 —— 超过 38℃ 会脱脂、扩张血管、加重红肿痘。中午油了就清水冲一下，不用洗面奶。</p>
-          </details>
+          <div id="todayLessons"></div>
+          <div id="nextLessons" hidden>
+            <div class="block-head next-head">
+              <h3 id="hNext">接下来</h3>
+              <span class="muted" id="nextHint"></span>
+            </div>
+            <div id="nextLessonList"></div>
+          </div>
           <details class="help">
             <summary>起床 / 出门时间怎么算的？</summary>
-            <p>最早一节课 ≤ 08:30 判「有早八」，起床 = 上课前 45 分钟、出门 = 前 20 分钟；08:30–10:00 之间起床提前 50 分钟；10 点以后或没课就按 08:30 起床 / 09:20 出门（周末 09:00 / 09:50）。晚间护肤固定 21:30，不随课表变。改课表不会丢今天已打的勾。</p>
+            <p>最早一节课 ≤ 08:30 判「有早八」，起床 = 上课前 45 分钟、出门 = 前 20 分钟；08:30–10:00 之间起床提前 50 分钟；10 点以后或没课就按 08:30 起床 / 09:20 出门（周末 09:00 / 09:50）。</p>
           </details>
         </article>
 
-        <!-- 今晚 + 待办 -->
         <aside class="today-side">
-          <article class="tonight" aria-labelledby="tonightTitle">
-            <p class="tonight-k">今晚 21:30 · <span id="tonightTag">—</span></p>
-            <h2 class="tonight-t" id="tonightTitle">—</h2>
-            <p class="tonight-d" id="tonightDesc">—</p>
-          </article>
+          <a class="aihot-card" href="https://aihot.news" target="_blank" rel="noopener noreferrer">
+            <span class="aihot-k">外链</span>
+            <strong>AI 热榜 · AIHOT</strong>
+            <span class="aihot-d">看今日 AI 热点与大模型动态</span>
+            <span class="aihot-go">打开 aihot.news ›</span>
+          </a>
           <article class="card soon" aria-labelledby="hSoon">
             <div class="block-head">
               <h2 id="hSoon">48 小时内待办</h2>
@@ -245,7 +237,7 @@
               <div>
                 <p>类比安全工程<b>风险矩阵法（LS）</b>：<b>R = L × S</b>。</p>
                 <p><b>L 遗漏 / 逾期可能性</b>：已完成=1；&gt;72h=1；≤72h=2；≤24h=3；≤2h 或已逾期=4。</p>
-                <p><b>S 后果严重度</b>：护肤=1；会议集合=2；班长通知 / 作业 DDL / 缴费=3；涉及全班、学院、辅导员 +1；含「逾期不候 / 不可补交 / 务必」+1，上限 4。</p>
+                <p><b>S 后果严重度</b>：会议集合=2；班长通知 / 作业 DDL / 缴费=3；涉及全班、学院、辅导员 +1；含「逾期不候 / 不可补交 / 务必」+1，上限 4。</p>
                 <div class="tbl-scroll"><table class="mx">
                   <tr><th>L / S</th><th>1 影响很小</th><th>2 一般</th><th>3 较大</th><th>4 特别重大</th></tr>
                   <tr><th>4 极可能</th><td class="c-yellow">黄</td><td class="c-orange">橙</td><td class="c-red">红</td><td class="c-red">红</td></tr>
@@ -383,112 +375,6 @@
       </div>
     </section>
 
-    <!-- ===================== 护肤 ===================== -->
-    <section class="view" data-view="skin" aria-labelledby="hSkin" hidden>
-      <header class="view-head">
-        <div>
-          <h1 id="hSkin">护肤 · 油痘皮执行表</h1>
-          <p class="view-sub" id="skinSub">医学结论一字未改。先压红肿痘，再谈提亮变白。</p>
-        </div>
-      </header>
-      <div class="subtabs" role="tablist" aria-label="护肤分区">
-        <button type="button" role="tab" data-act="sub" data-view-sub="skin" data-v="plan">本周计划</button>
-        <button type="button" role="tab" data-act="sub" data-view-sub="skin" data-v="checkin">8 周打卡</button>
-        <button type="button" role="tab" data-act="sub" data-view-sub="skin" data-v="kit">清单与红线</button>
-      </div>
-
-      <!-- 本周计划 -->
-      <div class="subview" data-sub="skin:plan">
-        <ul class="week-plan" id="weekBody"></ul>
-        <p class="note note-warn"><b>同一晚只挑一样。</b>BPO / 白云山双酸泥膜 / VC / 烟酰胺 / UNO 不叠加。一周最多 1 次去角质类，泥膜算一次。</p>
-
-        <h2 class="sec-title">解冻规则</h2>
-        <div class="qa-grid">
-          <article class="card qa qa-warm">
-            <p class="qa-k">Q1 · 白云山双酸泥膜</p>
-            <h3>现在停，最早第 3 周的周六晚解冻</h3>
-            <p class="verdict verdict-no">现在别用：红肿带脓头 + 刚开始上 BPO，酸类叠上去 = 双重脱皮、泛红、屏障崩。</p>
-            <label class="switch-row">
-              <input type="checkbox" id="maskToggle">
-              <span><b>我已满足解冻条件，开启「周六泥膜日」</b><small>开启后时间轴和周排班的周六换成泥膜，那晚不再显示药膏</small></span>
-            </label>
-            <details class="help">
-              <summary>解冻条件与用法</summary>
-              <ul>
-                <li><b>解冻条件（两个都要满足）</b>：连续 2 周没有新发红肿痘，且 BPO 点涂后不再脱屑、泛红、刺痛。</li>
-                <li><b>放在周六晚</b>，因为第二天没早八、时间充裕，方便观察反应。</li>
-                <li><b>那一晚不涂 BPO</b>：洁面 → 泥膜（只 T 区 / 闭口处，避开脓头和破口）→ 只用保湿。和 BPO 至少隔 24 小时。</li>
-                <li><b>一周最多 1 次</b>，别回到以前「每周 2 次」。刺痛或第二天泛红，就再冻结 2 周。</li>
-              </ul>
-            </details>
-          </article>
-          <article class="card qa qa-cool">
-            <p class="qa-k">Q2 · Timeless 20% VC+VE+阿魏酸</p>
-            <h3>先看颜色，再看时机；现在先别上脸</h3>
-            <p class="verdict verdict-cond">拧开看：<b>无色 / 很淡的稻草黄 = 还能用</b>；<b>橙黄、棕黄、有哈喇味 = 已氧化，直接扔</b>，别心疼。</p>
-            <label class="switch-row">
-              <input type="checkbox" id="vcToggle">
-              <span><b>我已满足解冻条件，在早间流程显示 VC</b><small>早间多一条「VC（每周 2 次，非每天）」。变黄了就别开，直接扔</small></span>
-            </label>
-            <details class="help">
-              <summary>为什么现在别用 · 怎么恢复</summary>
-              <ul>
-                <li><b>即便没变色，这阶段也别用</b>，不是因为过期：20% 原型 VC 本身 pH 低，正在建立 BPO 耐受的油痘皮叠上去容易泛红脱屑；而且 <b>BPO 是强氧化剂，会把 VC 氧化掉</b>，两个一起用等于白涂。</li>
-                <li><b>解冻条件</b>：连续 2 周无新发红肿、BPO 已耐受（或减到每周 2–3 次维持）、洗脸不再刺痛。</li>
-                <li><b>恢复后放早上</b>：清水 / 洁面后 3–4 滴，等 1–2 分钟 → 保湿 → 防晒。VC 白天配合防晒才有意义；<b>晚上照常 BPO，两者错开时段，永不同一步</b>。</li>
-                <li><b>每周 2 次起步</b>，别天天。9 月开封到现在 2 个月，开封后 3 个月是常规窗口 —— 只剩一个月，用不完就算了，别为了不浪费硬糊脸。</li>
-              </ul>
-            </details>
-          </article>
-        </div>
-        <p class="note"><b>解冻顺序：</b>第 1–2 周只有洁面 + BPO + 保湿 + 防晒；第 3–4 周条件够了才逐步放回泥膜、VC；<b>烟酰胺排最后</b>，等 8 周复盘、痘稳了再加。一次只解冻一样，出问题才知道是谁的锅。</p>
-      </div>
-
-      <!-- 8 周打卡 -->
-      <div class="subview" data-sub="skin:checkin" hidden>
-        <article class="card checkin">
-          <div class="checkin-top">
-            <div>
-              <h2 class="card-title">每日完成格</h2>
-              <p class="hint">当天按时间轴做到就点一下，漏了空着，别补涂加倍。</p>
-            </div>
-            <p class="checkin-stat"><b id="totalDone">0</b> / 56 天<span id="totalPct">0%</span></p>
-          </div>
-          <div class="grid8" id="grid8" role="grid" aria-label="8 周打卡格"></div>
-          <div class="legend">
-            <span><i class="lg-on"></i>已完成</span>
-            <span><i class="lg-off"></i>未打卡</span>
-            <span><i class="lg-today"></i>今天</span>
-            <span><i class="lg-future"></i>未来</span>
-          </div>
-          <p class="hint">开始日在「设置 → 护肤计划」里改。</p>
-        </article>
-        <p class="note"><b>8 周后回来复盘：</b>痘稳了再加烟酰胺（提亮）或阿达帕林（闭口粉刺），两者错开、不同时上。痘印是炎症后色沉，靠严格防晒和时间淡，别指望胶原膜。肤色上限 = 上臂内侧没晒过的颜色，护肤只能拉回基线。</p>
-        <p class="fine">用药提示：2.5% 过氧苯甲酰为外用非处方/药店可及药品，首次使用建议先问药师；阿达帕林属处方药，需医生评估。本页是日常执行安排，不替代皮肤科诊断。</p>
-      </div>
-
-      <!-- 清单与红线 -->
-      <div class="subview" data-sub="skin:kit" hidden>
-        <h2 class="sec-title">只买这三件</h2>
-        <div class="buy" id="buyGrid"></div>
-
-        <h2 class="sec-title">手上的东西怎么处置</h2>
-        <p class="hint legend-inline"><span><i class="dot ok"></i>照常用</span><span><i class="dot mid"></i>降频 / 换地方用</span><span><i class="dot no"></i>现在停</span><span><i class="dot hold"></i>不用买</span></p>
-        <div class="stock" id="stockGrid"></div>
-
-        <h2 class="sec-title">六条红线</h2>
-        <ol class="rules">
-          <li>不用热水、不折腾水温；<b>冷水可用</b>，觉得刺就晚上兑点微温（30–35℃）。</li>
-          <li>同一晚只挑一样：BPO / 双酸泥膜 / VC / 烟酰胺 / UNO <b>不叠加</b>。</li>
-          <li><b>停磨砂、停打圈揉搓、别挤痘</b>，尤其鼻子和嘴周围三角区。</li>
-          <li>用 BPO 的头 2 周，<b>两支 UNO 全停</b>（连每周一次 T 区那次也停）。</li>
-          <li>出现紧绷、泛红、脱屑 → <b>全停活性物</b>，只留洁面 + 保湿 + 防晒。</li>
-          <li>又硬又痛的结节囊肿 / 数量明显变多 / 开始留坑 → 直接去 <b>湘雅三医院皮肤科</b>（河西，电动车能到）。</li>
-        </ol>
-        <p class="note"><b>两个免费动作：</b>枕巾每周换 1–2 次；头盔内衬勤洗，骑到后把额头、下巴的汗按干。出汗 + 摩擦最容易闷痘，长沙这天气尤其。<b>头盔照戴</b>，交警会查。</p>
-      </div>
-    </section>
-
     <!-- ===================== 设置 ===================== -->
     <section class="view" data-view="settings" aria-labelledby="hSet" hidden>
       <header class="view-head">
@@ -500,30 +386,13 @@
 
       <div class="set-grid">
         <article class="card set-card">
-          <h2 class="card-title">护肤计划</h2>
-          <label class="field">
-            <span>计划开始日（8 周打卡从这天排）</span>
-            <input type="date" id="startDate">
-          </label>
-          <div class="field">
-            <span id="uviLabel">紫外线指数</span>
-            <div class="seg seg-wide" role="group" aria-labelledby="uviLabel" id="uviSeg">
-              <button type="button" data-act="uvi" data-uvi="auto" aria-pressed="true">自动</button>
-              <button type="button" data-act="uvi" data-uvi="low" aria-pressed="false">UVI &lt; 3 · 省</button>
-              <button type="button" data-act="uvi" data-uvi="high" aria-pressed="false">UVI ≥ 3 · 涂</button>
-            </div>
-            <small class="hint">天气接口连不上时，手动切一下防晒建议。</small>
-          </div>
-        </article>
-
-        <article class="card set-card">
           <h2 class="card-title">学期与教学周</h2>
           <div class="field-2">
             <label class="field"><span>第 1 周周一</span><input type="date" id="semesterStart"></label>
             <label class="field"><span>总周数</span><input type="number" id="totalWeeks" min="1" max="60" step="1" inputmode="numeric"></label>
           </div>
           <p class="state-line" id="termWeekInfo">—</p>
-          <p class="hint">按教学周过滤单双周，和护肤 8 周的开始日互不相干。学期结束后课表自动隐藏，不再误报早八。</p>
+          <p class="hint">按教学周过滤单双周。学期结束后课表自动隐藏，不再误报早八。</p>
         </article>
 
         <article class="card set-card">
@@ -554,24 +423,19 @@
 
         <article class="card set-card">
           <h2 class="card-title">跨设备手工同步</h2>
-          <p class="hint">导出 JSON 备份，在另一台设备导入即可完整还原（打卡、课表、待办、设置）。导入会<b>整体覆盖</b>本设备现有数据，先导出一份再操作。v2.2 的备份可以直接导入。</p>
+          <p class="hint">导出 JSON 备份，在另一台设备导入即可完整还原（课表、待办、名单、设置）。导入会<b>整体覆盖</b>本设备现有数据，先导出一份再操作。旧版备份可以导入，其中的护肤数据会被丢掉。</p>
           <div class="btn-row">
             <button class="btn btn-primary" type="button" data-act="json-export">导出 JSON 备份</button>
             <button class="btn" type="button" data-act="json-import">选择文件导入</button>
           </div>
           <input type="file" id="jsonFile" accept="application/json,.json" hidden>
-          <details class="help">
-            <summary>旧版《护肤打卡》页的数据</summary>
-            <p>旧页的打勾记录会在首次打开时自动迁移过来，旧页本身不动、继续能用。需要时可以手动再导一次（会覆盖本页打勾和开关）。</p>
-            <button class="btn btn-ghost" type="button" data-act="remigrate">重新从旧页导入打勾</button>
-          </details>
         </article>
 
         <article class="card set-card set-wide">
           <h2 class="card-title">隐私与使用边界</h2>
           <ul class="plain-list">
             <li>本页无后端、无账号、不上传任何数据；天气是浏览器直接向 Open-Meteo 请求。</li>
-            <li>打卡、课表、待办只存在这台设备的浏览器里：<b>别用无痕模式、别清缓存</b>，换设备靠上面的 JSON 导出 / 导入。</li>
+            <li>课表、待办和名单只存在这台设备的浏览器里：<b>别用无痕模式、别清缓存</b>，换设备靠上面的 JSON 导出 / 导入。</li>
             <li>链接别外传。浏览器通知只在页面开着时弹，重要提醒请导 .ics 到系统日历。</li>
             <li>所有时间按北京时间（Asia/Shanghai），24 小时制。</li>
           </ul>
@@ -584,7 +448,7 @@
       </div>
 
       <footer class="foot">
-        白sir 的个人助手 · v3.3.1 · 2026-11-13 · 基于 WorkBuddy 上「拖把 给白sir 做的」v2.2 重做<br>
+        白sir 的个人助手 · v3.4.0 · 2026-11-28 · 基于 WorkBuddy 上「拖把 给白sir 做的」v2.2 重做<br>
         数据仅存本机浏览器 · 天气数据 Open-Meteo (CC BY 4.0)
       </footer>
     </section>
@@ -739,6 +603,6 @@
 </div>
 </template>
 
-<script src="app.js?sharecode=XQYKQCQM2D&amp;v=3.3.1"></script>
+<script src="app.js?sharecode=XQYKQCQM2D&amp;v=3.4.0"></script>
 </body>
 </html>

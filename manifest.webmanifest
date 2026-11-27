@@ -2,7 +2,7 @@
   "id": "baisir-assistant",
   "name": "白sir 的个人助手",
   "short_name": "白sir助手",
-  "description": "今日行程、天气、课表、待办提醒与护肤打卡",
+  "description": "今日课表、天气、穿衣建议与待办提醒",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./?sharecode=XQYKQCQM2D",
