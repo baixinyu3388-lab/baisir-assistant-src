@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef5f3">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1b19">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f3f3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050505">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest?sharecode=XQYKQCQM2D">
 <link rel="icon" href="icon.svg?sharecode=XQYKQCQM2D" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?sharecode=XQYKQCQM2D">
-<link rel="stylesheet" href="styles.css?sharecode=XQYKQCQM2D&amp;v=3.4.0">
+<link rel="stylesheet" href="styles.css?sharecode=XQYKQCQM2D&amp;v=3.6.0c">
 </head>
 <body>
 
@@ -57,7 +57,7 @@
     <a class="tab" href="#/settings" data-tab="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       <span>设置</span></a>
-    <p class="brand-foot">v3.4.0 · 数据只在本机</p>
+    <p class="brand-foot">方案C · 数据默认只在本机</p>
   </nav>
 
   <main class="main" id="main" tabindex="-1">
@@ -120,12 +120,55 @@
         </article>
 
         <aside class="today-side">
-          <a class="aihot-card" href="https://aihot.news" target="_blank" rel="noopener noreferrer">
-            <span class="aihot-k">外链</span>
-            <strong>AI 热榜 · AIHOT</strong>
-            <span class="aihot-d">看今日 AI 热点与大模型动态</span>
-            <span class="aihot-go">打开 aihot.news ›</span>
-          </a>
+          <article class="card tool-card" aria-labelledby="hLinks">
+            <div class="block-head">
+              <h2 id="hLinks">常用入口</h2>
+              <span class="muted">外链</span>
+            </div>
+            <div class="link-grid">
+              <a class="link-tile" href="https://my.csu.edu.cn/newcsuxszd/index.html#/" target="_blank" rel="noopener noreferrer">
+                <span class="link-k">教务</span>
+                <strong>中南大学融合门户</strong>
+                <span class="link-d">选课、成绩、办事</span>
+              </a>
+              <a class="link-tile" href="https://aihot.news" target="_blank" rel="noopener noreferrer">
+                <span class="link-k">资讯</span>
+                <strong>AI 热榜 · AIHOT</strong>
+                <span class="link-d">今日 AI 热点</span>
+              </a>
+            </div>
+          </article>
+
+          <article class="card tool-card" aria-labelledby="hCd">
+            <div class="block-head">
+              <h2 id="hCd">倒计时</h2>
+              <span class="muted">考试 / 交材料 / 活动</span>
+            </div>
+            <ul class="tool-list" id="cdList"></ul>
+            <form class="tool-add" id="cdForm" autocomplete="off">
+              <label class="sr-only" for="cdTitle">倒计时名称</label>
+              <input id="cdTitle" maxlength="40" placeholder="例：高等数学期中" required>
+              <label class="sr-only" for="cdDate">截止日期</label>
+              <span class="dt-wrap"><input id="cdDate" type="date" required><span class="dt-face" aria-hidden="true"></span></span>
+              <label class="sr-only" for="cdTime">截止时间</label>
+              <span class="dt-wrap"><input id="cdTime" type="time" value="09:00" required><span class="dt-face" aria-hidden="true"></span></span>
+              <button class="btn btn-primary btn-sm" type="submit">添加</button>
+            </form>
+          </article>
+
+          <article class="card tool-card" aria-labelledby="hNote">
+            <div class="block-head">
+              <h2 id="hNote">速记</h2>
+              <span class="muted">随手一句，不必建成待办</span>
+            </div>
+            <form class="tool-add note-add" id="noteForm" autocomplete="off">
+              <label class="sr-only" for="noteText">速记内容</label>
+              <input id="noteText" maxlength="120" placeholder="记一句…" required>
+              <button class="btn btn-primary btn-sm" type="submit">记下</button>
+            </form>
+            <ul class="tool-list note-list" id="noteList"></ul>
+          </article>
+
           <article class="card soon" aria-labelledby="hSoon">
             <div class="block-head">
               <h2 id="hSoon">48 小时内待办</h2>
@@ -205,7 +248,7 @@
               <label class="field"><span>对象</span><input id="tdAudience" placeholder="全班 / 宿舍 / 自己"></label>
             </div>
             <div class="field-2">
-              <label class="field"><span>截止日期</span><input type="date" id="tdDate" required></label>
+              <label class="field"><span>截止日期</span><span class="dt-wrap"><input type="date" id="tdDate" required><span class="dt-face" aria-hidden="true"></span></span></label>
               <label class="field"><span>截止时间（24 小时）</span><input class="t24" id="tdTime" inputmode="numeric" placeholder="20:00" maxlength="5" value="20:00" required></label>
             </div>
             <p class="hint" id="tdLeadHint">—</p>
@@ -297,12 +340,12 @@
           <label class="field"><span>交到哪 <em class="chk" id="chk-where" hidden>请核对</em></span><input id="ntWhere" placeholder="例：潇湘校区B座201辅导员办公室 / 班群 / 学习通"></label>
           <p class="nt-note" id="ntModeNote" hidden>原文要求以班级为单位 / 由班长统一，所以公告写成「交给我，由我统一交」，不会写成各自提交。</p>
           <div class="field-2">
-            <label class="field"><span>同学截止 · 日期 <em class="chk" id="chk-due" hidden>请核对</em></span><input type="date" id="ntStuDate"></label>
+            <label class="field"><span>同学截止 · 日期 <em class="chk" id="chk-due" hidden>请核对</em></span><span class="dt-wrap"><input type="date" id="ntStuDate"><span class="dt-face" aria-hidden="true"></span></span></label>
             <label class="field"><span>时间（24 小时）</span><input class="t24" id="ntStuTime" inputmode="numeric" placeholder="22:00" maxlength="5"></label>
           </div>
           <p class="nt-note" id="ntDueNote" hidden></p>
           <div class="field-2">
-            <label class="field"><span>我要收齐的时间 · 日期 <em class="chk" id="chk-collect" hidden>请核对</em></span><input type="date" id="ntColDate"></label>
+            <label class="field"><span>我要收齐的时间 · 日期 <em class="chk" id="chk-collect" hidden>请核对</em></span><span class="dt-wrap"><input type="date" id="ntColDate"><span class="dt-face" aria-hidden="true"></span></span></label>
             <label class="field"><span>时间（24 小时）</span><input class="t24" id="ntColTime" inputmode="numeric" placeholder="21:00" maxlength="5"></label>
           </div>
           <p class="nt-note">默认和同学截止一样。原文截止若是你交给辅导员的时间，想留余量就把「同学截止」往前改。</p>
@@ -380,7 +423,7 @@
       <header class="view-head">
         <div>
           <h1 id="hSet">设置与数据</h1>
-          <p class="view-sub">数据各设备独立，靠 JSON 手工同步。</p>
+          <p class="view-sub">数据默认只在本机。换设备可手工导出 JSON，也可选同步到你自己的服务器。</p>
         </div>
       </header>
 
@@ -388,7 +431,7 @@
         <article class="card set-card">
           <h2 class="card-title">学期与教学周</h2>
           <div class="field-2">
-            <label class="field"><span>第 1 周周一</span><input type="date" id="semesterStart"></label>
+            <label class="field"><span>第 1 周周一</span><span class="dt-wrap"><input type="date" id="semesterStart"><span class="dt-face" aria-hidden="true"></span></span></label>
             <label class="field"><span>总周数</span><input type="number" id="totalWeeks" min="1" max="60" step="1" inputmode="numeric"></label>
           </div>
           <p class="state-line" id="termWeekInfo">—</p>
@@ -398,7 +441,7 @@
         <article class="card set-card">
           <h2 class="card-title">本班名单</h2>
           <p class="state-line" id="rosterState">—</p>
-          <p class="hint">收齐待办里用来逐人勾「已交」、一键复制没交的人。只存在这台设备，不上传，也不连微信 / QQ。</p>
+          <p class="hint">收齐待办里用来逐人勾「已交」、一键复制没交的人。默认只存在这台设备；开启「同步到我的服务器」后会随备份一起上传。不连微信 / QQ。</p>
           <div class="btn-row">
             <button class="btn btn-primary" type="button" data-act="ro-open">导入 / 管理名单</button>
           </div>
@@ -429,13 +472,39 @@
             <button class="btn" type="button" data-act="json-import">选择文件导入</button>
           </div>
           <input type="file" id="jsonFile" accept="application/json,.json" hidden>
+          <div class="sync-server" id="syncServerBox">
+            <h3 class="sync-server-title">同步到我的服务器</h3>
+            <p class="hint">可选。填你自己服务器上同步服务的地址和口令，就能在手机和电脑之间自动对齐。默认关闭：不填服务地址就不会上传任何数据。服务地址和同步口令只存在这台设备，不会上传。</p>
+            <label class="field"><span>服务地址</span><input id="syncUrl" type="url" inputmode="url" placeholder="https://你的服务器域名" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="field"><span>同步口令</span><input id="syncToken" type="password" placeholder="服务器上设置的 SYNC_TOKEN" autocomplete="off" spellcheck="false"></label>
+            <label class="switch-row">
+              <input type="checkbox" id="syncAuto">
+              <span><b>自动同步</b><small>默认关。打开后，本机保存数据后稍等几秒自动上传；打开页面时自动拉一次。</small></span>
+            </label>
+            <div class="btn-row">
+              <button class="btn btn-primary" type="button" data-act="sync-now">立即同步</button>
+            </div>
+            <p class="state-line sync-status" id="syncStatus" data-kind="off" role="status" aria-live="polite">同步状态：未开启</p>
+            <div class="sync-conflict" id="syncConflict" hidden>
+              <p><b>有冲突：</b><span id="syncConflictWhy">这台设备和服务器在上次同步之后都改过。</span><span id="syncConflictInfo"></span>选之前两边的数据都还在，不会自动覆盖。</p>
+              <div class="btn-row">
+                <button class="btn btn-primary" type="button" data-act="sync-use-local">用这台设备的</button>
+                <button class="btn" type="button" data-act="sync-use-server">用服务器的</button>
+              </div>
+            </div>
+            <details class="help">
+              <summary>同步是怎么判断冲突的？</summary>
+              <p>服务器给每份数据一个版本号。同步时先看服务器版本：只有服务器变了就用服务器的；只有这台设备变了就上传这台的；两边都变了就停下来让你选。选「用这台设备的」会覆盖服务器；选「用服务器的」会覆盖这台设备，被覆盖的那份本机会先留一个备份。</p>
+              <p>同步的内容和「导出 JSON 备份」一样：课表、待办、班长通知记录、<b>本班名单</b>、倒计时、速记、设置、天气缓存和 4 位口令的哈希。服务器上是明文 JSON 文件，服务地址请用 https。</p>
+            </details>
+          </div>
         </article>
 
         <article class="card set-card set-wide">
           <h2 class="card-title">隐私与使用边界</h2>
           <ul class="plain-list">
-            <li>本页无后端、无账号、不上传任何数据；天气是浏览器直接向 Open-Meteo 请求。</li>
-            <li>课表、待办和名单只存在这台设备的浏览器里：<b>别用无痕模式、别清缓存</b>，换设备靠上面的 JSON 导出 / 导入。</li>
+            <li>本页没有账号。「同步到我的服务器」默认关闭：不填服务地址就不会上传任何数据。开启后，备份数据（含课表、待办、本班名单）会发到你自己填的服务器。天气是浏览器直接向 Open-Meteo 请求。</li>
+            <li>不开同步时，课表、待办和名单只存在这台设备的浏览器里：<b>别用无痕模式、别清缓存</b>，换设备靠上面的 JSON 导出 / 导入或同步。</li>
             <li>链接别外传。浏览器通知只在页面开着时弹，重要提醒请导 .ics 到系统日历。</li>
             <li>所有时间按北京时间（Asia/Shanghai），24 小时制。</li>
           </ul>
@@ -448,10 +517,11 @@
       </div>
 
       <footer class="foot">
-        白sir 的个人助手 · v3.4.0 · 2026-11-28 · 基于 WorkBuddy 上「拖把 给白sir 做的」v2.2 重做<br>
-        数据仅存本机浏览器 · 天气数据 Open-Meteo (CC BY 4.0)
+        白sir 的个人助手 · v3.6.0 · 2026-12-10 · 基于 WorkBuddy 上「拖把 给白sir 做的」v2.2 重做<br>
+        数据默认仅存本机浏览器 · 天气数据 Open-Meteo (CC BY 4.0)
       </footer>
     </section>
+      <div class="tabbar-slot" aria-hidden="true"></div>
   </main>
 
   <!-- 课程编辑面板 -->
@@ -520,7 +590,7 @@
           <label class="field"><span>把本班名单粘贴到这里（一行一个，也可以用逗号、顿号、空格隔开）</span>
             <textarea id="colRosterRaw" rows="6" placeholder="从班级群 / 教务系统复制名单，长按粘贴"></textarea></label>
           <button class="btn btn-primary btn-block" type="button" data-act="col-import">导入名单</button>
-          <p class="hint">序号、学号会自动去掉，重复的只留一个。名单只存在这台设备，所有通知共用这一份。</p>
+          <p class="hint">序号、学号会自动去掉，重复的只留一个。名单默认只存在这台设备（开启同步后会一起上传），所有通知共用这一份。</p>
         </div>
         <div id="colMain" hidden>
           <div class="col-top">
@@ -574,7 +644,7 @@
     <div class="sheet-backdrop" data-act="ro-close"></div>
     <div class="sheet-panel sheet-tall" role="dialog" aria-modal="true" aria-labelledby="roTitle">
       <div class="sheet-head">
-        <div class="sheet-hgroup"><h2 id="roTitle">本班名单</h2><p class="sheet-sub">预填了安全2601，可改可删 · 改动只存在这台设备</p></div>
+        <div class="sheet-hgroup"><h2 id="roTitle">本班名单</h2><p class="sheet-sub">预填了安全2601，可改可删 · 改动默认只存在这台设备</p></div>
         <button class="btn btn-icon" type="button" data-act="ro-close" aria-label="关闭">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
@@ -603,6 +673,6 @@
 </div>
 </template>
 
-<script src="app.js?sharecode=XQYKQCQM2D&amp;v=3.4.0"></script>
+<script src="app.js?sharecode=XQYKQCQM2D&amp;v=3.6.0c"></script>
 </body>
 </html>

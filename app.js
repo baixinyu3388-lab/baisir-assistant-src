@@ -1,12 +1,13 @@
-/* 白sir 的个人助手 · v3.4.0 (2026-11-28)
- * 纯静态、无构建、无后端。数据只在本机 localStorage（key: baiAssistant_v2）。
+/* 白sir 的个人助手 · v3.6.0 (2026-12-10)
+ * 纯静态、无构建。数据默认只在本机 localStorage（key: baiAssistant_v2）。
+ * 可选：同步到用户自己的服务器（配置单独存 baiAssistant_sync，不进导出 / 上传的数据）。
  * 升级会保留课表 / 待办 / 名单，丢掉已删除的护肤字段。
  */
 (function(){
 "use strict";
 
 /* ================= 常量 ================= */
-var VERSION = "3.4.0";
+var VERSION = "3.6.0";
 var KEY = "baiAssistant_v2";          // 不要改：v2.2 的数据就在这里
 var V1KEY = "skinReset_v1";           // 更早的《护肤打卡》页；升级时删掉，不再读入
 var UNLOCK_KEY = "baiUnlocked";       // sessionStorage：当前标签页已解锁
@@ -31,6 +32,7 @@ var state = null, appReady = false, fired = {}, notifTimer = null;
 var TODAY, TODAY_KEY;
 var ui = {view:"today", sub:{todos:"list"}, ttScope:"week", ttEdit:null, ttDay:0, wxLoading:false, wxFailed:false};
 var todoQuery = {scope:"all", riskSort:false, text:""};
+var _wxPaintKey = "";
 
 function setToday(){ TODAY = new Date(); TODAY.setHours(0,0,0,0); TODAY_KEY = fmt(TODAY); }
 
@@ -122,6 +124,8 @@ function defaults(){
     classRosterInfo:{},      // {姓名:{gender,sid}}，只作提示，不影响勾选键
     classRosterSeed:"",      // 已应用的预填版本，清空名单后不再自动写回
     weatherCache:{data:null,fetchedAt:null},
+    countdowns:[],            // [{id,title,at}] at = "YYYY-MM-DDTHH:mm" 本地
+    notes:[],                 // [{id,text,at}] at = ms
     settings:{notifEnabled:false,lastIcsExport:null,semesterStart:"2026-09-07",totalWeeks:20,dailyReviewIcs:true}
   };
 }
@@ -140,17 +144,26 @@ function isBackup(obj){
   return isObj(obj) && (isObj(obj.meta) || Array.isArray(obj.timetable) || Array.isArray(obj.todos) || isObj(obj.skin));
 }
 function load(){
-  var s = defaults();
-  try { var raw = JSON.parse(localStorage.getItem(KEY) || "null"); if(isObj(raw)) s = fill(raw, defaults()); } catch(e){}
-  if(!Array.isArray(s.timetable) || s.timetable.length !== 7) s.timetable = sampleTimetable();
-  for(var i=0;i<7;i++) if(!Array.isArray(s.timetable[i])) s.timetable[i] = [];
-  if(!Array.isArray(s.todos)) s.todos = [];
-  if(!Array.isArray(s.noticeLog)) s.noticeLog = [];
+  var s = defaults(), dirty = false, had = false;
+  try {
+    var rawStr = localStorage.getItem(KEY);
+    had = rawStr != null;
+    var raw = JSON.parse(rawStr || "null");
+    if(isObj(raw)) s = fill(raw, defaults());
+  } catch(e){}
+  if(!Array.isArray(s.timetable) || s.timetable.length !== 7){ s.timetable = sampleTimetable(); dirty = true; }
+  for(var i=0;i<7;i++) if(!Array.isArray(s.timetable[i])){ s.timetable[i] = []; dirty = true; }
+  if(!Array.isArray(s.todos)){ s.todos = []; dirty = true; }
+  if(!Array.isArray(s.noticeLog)){ s.noticeLog = []; dirty = true; }
+  if(!Array.isArray(s.countdowns)){ s.countdowns = []; dirty = true; }
+  if(!Array.isArray(s.notes)){ s.notes = []; dirty = true; }
   s.classRoster = cleanRoster(s.classRoster);
-  if(!isObj(s.classRosterInfo)) s.classRosterInfo = {};
-  applyRosterSeed(s);
+  if(!isObj(s.classRosterInfo)){ s.classRosterInfo = {}; dirty = true; }
+  if(applyRosterSeed(s)) dirty = true;
   s.classRoster = cleanRoster(s.classRoster);
-  stripSkinState(s);
+  if(stripSkinState(s)) dirty = true;
+  if(!had) dirty = true;
+  s.__dirty = dirty;
   return s;
 }
 function cleanRoster(r){
@@ -203,7 +216,7 @@ function rosterSameSet(a, b){
   return b.every(function(n){ return !!seen[n]; });
 }
 function applyRosterSeed(s){
-  if(!s || s.classRosterSeed === ROSTER_SEED_ID) return;
+  if(!s || s.classRosterSeed === ROSTER_SEED_ID) return false;
   if(!isObj(s.classRosterInfo)) s.classRosterInfo = {};
   var prev = s.classRosterSeed || "";
   var has = (s.classRoster || []).length;
@@ -221,6 +234,7 @@ function applyRosterSeed(s){
     s.classRosterInfo[p.name] = {gender: cur.gender || p.gender, sid: p.sid};
   });
   s.classRosterSeed = ROSTER_SEED_ID;
+  return true;
 }
 function audienceGender(audience){
   var a = String(audience || "");
@@ -272,9 +286,27 @@ function shouldSuggestCollect(title, type){
   if(type === "notice" || type === "ddl" || type === "pay") return true;
   return /收|交|作业|材料|表格|班费|问卷|名单|截图|填写/.test(String(title || ""));
 }
-function save(){
-  try { localStorage.setItem(KEY, JSON.stringify(state)); }
-  catch(e){ toast("保存失败：浏览器存储不可用（无痕模式？）"); }
+var _saveTimer = null, _lastSavedJson = null, _savePending = false;
+function flushSave(){
+  _saveTimer = null; _savePending = false;
+  if(!state) return;
+  try {
+    var json = JSON.stringify(state);
+    if(json === _lastSavedJson) return;
+    localStorage.setItem(KEY, json);
+    _lastSavedJson = json;
+    syncOnLocalSaved();
+  } catch(e){ toast("保存失败：浏览器存储不可用（无痕模式？）"); }
+}
+function save(immediate){
+  _savePending = true;
+  if(immediate){
+    if(_saveTimer){ clearTimeout(_saveTimer); _saveTimer = null; }
+    flushSave();
+    return;
+  }
+  if(_saveTimer) return;
+  _saveTimer = setTimeout(flushSave, 60);
 }
 /* ================= 天气 ================= */
 function wxCode(c){
@@ -1219,7 +1251,7 @@ function ntLoad(id){
   $("ntRaw").value = e.raw || ""; nt.outDirty = false; nt.lastRaw = "";
   ntGenerate(true); nt.sid = e.id; nt.added = false;
   if(e.broadcast){ $("ntOut").value = e.broadcast; nt.outDirty = e.broadcast !== composeNotice(ntReadFields()); }
-  window.scrollTo(0,0); toast("已载入，可以接着改");
+  window.scrollTo(0,0); var mn = $("main"); if(mn && mn.scrollTop) mn.scrollTop = 0; toast("已载入，可以接着改");
 }
 function renderNoticeLog(){
   var box = $("ntLog"); if(!box) return;
@@ -1396,14 +1428,21 @@ function colAllTargets(){
 }
 
 /* ---------- 本班名单 ---------- */
-function rosterSet(list){ state.classRoster = list; save(); renderRosterAll(); }
-function renderRosterAll(){
+function rosterSet(list){ state.classRoster = list; save(); renderRosterSummary(); renderRosterSheet(); renderColSheet(); colRefreshOutside(); }
+function renderRosterSummary(){
   if(!appReady) return;
   var n = (state.classRoster || []).length;
   var t = n ? "已导入 " + n + " 人" : "还没导入";
-  if($("rosterState")) $("rosterState").textContent = "本班名单：" + t + " · 改动只存在这台设备";
+  if($("rosterState")) $("rosterState").textContent = "本班名单：" + t + " · 改动默认只存在这台设备";
   if($("ntRosterState")) $("ntRosterState").textContent = n ? "本班名单 " + n + " 人，收齐待办里点「收齐表」逐人勾" : "还没导入本班名单，导入后收齐待办能逐人勾、复制未交";
-  renderRosterSheet(); renderColSheet(); colRefreshOutside();
+}
+function renderRosterAll(){
+  if(!appReady) return;
+  renderRosterSummary();
+  var sheet = $("rosterSheet");
+  if(sheet && !sheet.hidden) renderRosterSheet();
+  var col = $("colSheet");
+  if(col && !col.hidden) renderColSheet();
 }
 function renderRosterSheet(){
   var box = $("rosterList"); if(!box) return;
@@ -1827,6 +1866,151 @@ function checkNotifs(){
   }
 }
 
+/* ================= 倒计时 / 速记（纯本地小工具） ================= */
+var CD_MAX = 20, NOTE_MAX = 40;
+function cdParseAt(s){
+  var t = String(s || "").trim();
+  if(!t) return null;
+  // datetime-local → Date in local tz
+  var d = new Date(t.length === 16 ? t + ":00" : t);
+  return isNaN(d.getTime()) ? null : d;
+}
+function cdRemainText(at){
+  var d = cdParseAt(at); if(!d) return {cls:"", text:"—"};
+  var ms = d.getTime() - Date.now();
+  var abs = Math.abs(ms);
+  var day = Math.floor(abs / 86400000), hour = Math.floor((abs % 86400000) / 3600000);
+  var min = Math.floor((abs % 3600000) / 60000);
+  var span;
+  if(day >= 1) span = day + " 天" + (hour ? " " + hour + " 小时" : "");
+  else if(hour >= 1) span = hour + " 小时" + (min ? " " + min + " 分" : "");
+  else span = Math.max(1, min) + " 分";
+  if(ms < 0) return {cls:"due-over", text:"已过 " + span + " · " + dtShort(d.getTime())};
+  if(ms < 48*3600000) return {cls:"due-soon", text:"还剩 " + span + " · " + dtShort(d.getTime())};
+  return {cls:"", text:"还剩 " + span + " · " + dtShort(d.getTime())};
+}
+function renderCountdowns(){
+  var box = $("cdList"); if(!box) return;
+  var list = (state.countdowns || []).slice().sort(function(a,b){
+    var da = cdParseAt(a.at), db = cdParseAt(b.at);
+    return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+  });
+  if(!list.length){
+    box.innerHTML = '<li class="empty" style="box-shadow:none;padding:4px 2px">还没有倒计时。考试、交材料、活动截止都可以加。</li>';
+    return;
+  }
+  box.innerHTML = list.map(function(c){
+    var r = cdRemainText(c.at);
+    return '<li class="'+r.cls+'"><div class="tool-main"><b>'+esc(c.title)+'</b><small>'+esc(r.text)+'</small></div>'+
+      '<button type="button" class="btn btn-icon btn-sm tool-del" data-act="cd-del" data-id="'+esc(c.id)+'" aria-label="删除 '+esc(c.title)+'">'+
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>';
+  }).join("");
+}
+function cdAdd(title, when){
+  title = String(title || "").trim();
+  if(!title){ toast("写个名称"); return false; }
+  if(!cdParseAt(when)){ toast("截止日期不对"); return false; }
+  if(!Array.isArray(state.countdowns)) state.countdowns = [];
+  state.countdowns.unshift({id:uid(), title:title.slice(0,40), at:when});
+  if(state.countdowns.length > CD_MAX) state.countdowns.length = CD_MAX;
+  save(); renderCountdowns(); return true;
+}
+function cdDel(id){
+  state.countdowns = (state.countdowns || []).filter(function(c){ return c.id !== id; });
+  save(); renderCountdowns(); toast("已删掉");
+}
+function renderNotes(){
+  var box = $("noteList"); if(!box) return;
+  var list = (state.notes || []).slice().sort(function(a,b){ return (b.at||0) - (a.at||0); });
+  if(!list.length){
+    box.innerHTML = '<li class="empty" style="box-shadow:none;padding:4px 2px">还没有速记。</li>';
+    return;
+  }
+  box.innerHTML = list.map(function(n){
+    return '<li><div class="tool-main"><b>'+esc(n.text)+'</b><small>'+esc(dtShort(n.at))+'</small></div>'+
+      '<button type="button" class="btn btn-icon btn-sm tool-del" data-act="note-del" data-id="'+esc(n.id)+'" aria-label="删除速记">'+
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>';
+  }).join("");
+}
+function noteAdd(text){
+  text = String(text || "").trim();
+  if(!text){ toast("先写一句"); return false; }
+  if(!Array.isArray(state.notes)) state.notes = [];
+  state.notes.unshift({id:uid(), text:text.slice(0,120), at:Date.now()});
+  if(state.notes.length > NOTE_MAX) state.notes.length = NOTE_MAX;
+  save(); renderNotes(); return true;
+}
+function noteDel(id){
+  state.notes = (state.notes || []).filter(function(n){ return n.id !== id; });
+  save(); renderNotes(); toast("已删掉");
+}
+function renderTools(){ renderCountdowns(); renderNotes(); }
+function bindToolForms(){
+  var cd = $("cdForm");
+  if(cd && !cd._bound){
+    cd._bound = 1;
+    cd.addEventListener("submit", function(e){
+      e.preventDefault();
+      var when = ($("cdDate").value || "") + "T" + (($("cdTime").value || "09:00"));
+      if(cdAdd($("cdTitle").value, when)){
+        $("cdTitle").value = ""; $("cdDate").value = ""; $("cdTime").value = "09:00"; $("cdTitle").focus();
+      }
+    });
+  }
+  var nf = $("noteForm");
+  if(nf && !nf._bound){
+    nf._bound = 1;
+    nf.addEventListener("submit", function(e){
+      e.preventDefault();
+      if(noteAdd($("noteText").value)){ $("noteText").value = ""; $("noteText").focus(); }
+    });
+  }
+}
+
+/* ================= 日期 / 时间框：界面自己显示中文格式，不跟浏览器语言 =================
+ * 原生 <input type=date|time> 的 mm/dd/yyyy、AM/PM 由 CSS 藏掉，上层 .dt-face 显示
+ * 「年/月/日」或 2026/12/13、24 小时制 09:00。.dt-face 不接收点击，点哪儿都是原生控件。
+ * 存储格式不变（倒计时仍是本地 "YYYY-MM-DDTHH:mm"）。 */
+var DT_VALUE_DESC = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+function dtFaceText(inp){
+  var v = DT_VALUE_DESC.get.call(inp) || "";
+  if(inp.type === "date"){
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    return m ? (m[1] + "/" + m[2] + "/" + m[3]) : "年/月/日";
+  }
+  var t = /^(\d{2}):(\d{2})/.exec(v);
+  return t ? (t[1] + ":" + t[2]) : "--:--";
+}
+function syncDtFace(inp){
+  var w = inp.parentNode;
+  if(!w || !w.classList || !w.classList.contains("dt-wrap")) return;
+  var f = w.querySelector(".dt-face");
+  if(!f) return;
+  var txt = dtFaceText(inp);
+  if(f.textContent !== txt) f.textContent = txt;
+  f.classList.toggle("is-empty", !(DT_VALUE_DESC.get.call(inp) || ""));
+}
+function enhanceDtInputs(){
+  var list = document.querySelectorAll('input[type="date"], input[type="time"]'), i, inp;
+  for(i=0;i<list.length;i++){
+    inp = list[i];
+    if(inp._dtReady){ syncDtFace(inp); continue; }
+    inp._dtReady = true;
+    if(DT_VALUE_DESC && DT_VALUE_DESC.set && DT_VALUE_DESC.get){
+      (function(el){
+        Object.defineProperty(el, "value", {
+          configurable:true,
+          get:function(){ return DT_VALUE_DESC.get.call(el); },
+          set:function(v){ DT_VALUE_DESC.set.call(el, v); syncDtFace(el); }
+        });
+      })(inp);
+    }
+    inp.addEventListener("input", function(){ syncDtFace(this); });
+    inp.addEventListener("change", function(){ syncDtFace(this); });
+    syncDtFace(inp);
+  }
+}
+
 /* ================= PIN（哈希算法必须与 v2.2 一致） ================= */
 function hashPin(p){
   var s = "baisir::" + String(p), h = 2166136261;
@@ -1849,9 +2033,15 @@ function unlockApp(){
   var root = $("appRoot");
   root.innerHTML = "";
   root.appendChild($("appTpl").content.cloneNode(true));
+  var app = root.querySelector(".app");
+  if(app) app.classList.add("is-booting");
   appReady = true;
-  bindEvents(); fillTypeSelect(); route(); renderAll();
+  bindEvents(); fillTypeSelect(); bindToolForms();
+  enhanceDtInputs();
+  renderAll();
+  route();
   fetchWeather(); startNotif();
+  if(app) setTimeout(function(){ app.classList.remove("is-booting"); }, 320);
 }
 function tryUnlock(){
   var v = $("pinInput").value.trim();
@@ -1871,6 +2061,7 @@ function lockNow(){
 /* ================= 设置 / 数据 ================= */
 function renderSettings(){
   if(!appReady) return;
+  if(syncCfg){ syncBindInputs(); syncFillInputs(); syncIdleStatus(); }
   $("pinState").textContent = state.meta.pinEnabled ? "口令已开启 · 防误入，不是加密" : "口令未开启 · 链接别外传";
   $("semesterStart").value = state.settings.semesterStart || "";
   $("totalWeeks").value = num(state.settings.totalWeeks, 20);
@@ -1915,6 +2106,8 @@ function importJSON(file){
     if(!Array.isArray(state.timetable) || state.timetable.length !== 7) state.timetable = sampleTimetable();
     if(!Array.isArray(state.todos)) state.todos = [];
     if(!Array.isArray(state.noticeLog)) state.noticeLog = [];
+    if(!Array.isArray(state.countdowns)) state.countdowns = [];
+    if(!Array.isArray(state.notes)) state.notes = [];
     state.classRoster = cleanRoster(state.classRoster);
     if(!isObj(state.classRosterInfo)) state.classRosterInfo = {};
     applyRosterSeed(state);
@@ -1924,6 +2117,422 @@ function importJSON(file){
     if(state.meta.pinEnabled) ssSet(UNLOCK_KEY,"1");   // 当前标签页保持解锁，不被导入的口令锁在外面
     renderAll(); toast("导入完成，数据已还原");
   });
+}
+
+/* ================= 可选同步：同步到我的服务器 =================
+ * 配置（服务地址、同步口令、自动同步开关、上次同步的版本号和指纹）单独存在
+ * localStorage 的 baiAssistant_sync 里，不在 baiAssistant_v2 里，所以不会进入
+ * JSON 导出，也不会进入上传的 data。
+ * 上传的 data = 手工「导出 JSON 备份」的那份内容（整个 state，含 pinHash）。
+ * 冲突判断：服务器 revision ≠ 本机记录的 baseRevision ⇒ 服务器那边改过；
+ *           本机 data 指纹 ≠ 上次同步时的指纹 ⇒ 本机改过。两边都改过 ⇒ 停下让用户选。 */
+var SYNC_KEY = "baiAssistant_sync";
+var SYNC_UNDO_KEY = "baiAssistant_sync_undo";   // 「用服务器的」覆盖本机前，留一份本机数据
+var SYNC_DEBOUNCE = 3000;
+var SYNC_TIMEOUT = 12000;
+var syncCfg = null;
+var syncBusy = false, syncAgain = false, syncTimer = null;
+var syncStatus = {kind:"off", text:"未开启"};
+
+function syncDefaults(){
+  return {url:"", token:"", auto:false, endpoint:"", baseRevision:null, localSig:"", lastSyncAt:null,
+          lastResult:"", lastError:"", conflict:null};
+}
+function syncLoadCfg(){
+  var c = syncDefaults();
+  try {
+    var raw = JSON.parse(localStorage.getItem(SYNC_KEY) || "null");
+    if(isObj(raw)) for(var k in c) if(raw[k] !== undefined) c[k] = raw[k];
+  } catch(e){}
+  return c;
+}
+function syncSaveCfg(){
+  try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg)); } catch(e){}
+}
+function syncConfigured(){ return !!(syncCfg && syncCfg.url && syncCfg.token); }
+
+/* 服务地址 → /api/state 完整地址。没写协议时默认 https。 */
+function syncEndpointOf(url){
+  var u = String(url || "").trim();
+  if(!u) return "";
+  if(!/^https?:\/\//i.test(u)) u = "https://" + u;
+  u = u.replace(/\/+$/, "");
+  if(!/\/api\/state$/i.test(u)) u += "/api/state";
+  return u;
+}
+
+/* 要同步的数据：和 exportJSON 一致，只去掉运行期的 __dirty */
+function syncDataOf(s){
+  var d;
+  try { d = JSON.parse(JSON.stringify(s || {})); } catch(e){ d = {}; }
+  delete d.__dirty;
+  return d;
+}
+function syncStable(v){
+  if(Array.isArray(v)) return "[" + v.map(syncStable).join(",") + "]";
+  if(isObj(v)){
+    return "{" + Object.keys(v).sort().map(function(k){ return JSON.stringify(k) + ":" + syncStable(v[k]); }).join(",") + "}";
+  }
+  return JSON.stringify(v === undefined ? null : v);
+}
+/* 天气缓存是每台设备各自向 Open-Meteo 拉的，不算「用户改过数据」，比较时忽略；
+ * 上传时仍带着它（和手工导出一致）。 */
+function syncSig(data){
+  var d = data;
+  if(isObj(data) && Object.prototype.hasOwnProperty.call(data, "weatherCache")){
+    d = {}; for(var k in data) if(k !== "weatherCache" && Object.prototype.hasOwnProperty.call(data, k)) d[k] = data[k];
+  }
+  var s = syncStable(d), h1 = 5381, h2 = 2166136261;
+  for(var i=0;i<s.length;i++){
+    var c = s.charCodeAt(i);
+    h1 = ((h1 * 33) ^ c) >>> 0;
+    h2 = ((h2 ^ c) * 16777619) >>> 0;
+  }
+  return h1.toString(16) + "-" + h2.toString(16) + "-" + s.length;
+}
+function syncLocalSig(){ return syncSig(syncDataOf(state)); }
+
+function syncTimeText(iso){
+  var d = iso ? new Date(iso) : null;
+  if(!d || isNaN(d.getTime())) return "";
+  return dtShort(d.getTime());
+}
+
+/* ---------- 状态文字 ---------- */
+function syncSetStatus(kind, text){
+  syncStatus = {kind:kind, text:text};
+  syncRenderStatus();
+}
+function syncRenderStatus(){
+  var el = $("syncStatus");
+  if(el){
+    el.textContent = "同步状态：" + syncStatus.text;
+    el.setAttribute("data-kind", syncStatus.kind);
+  }
+  var box = $("syncConflict");
+  if(box){
+    var c = syncCfg && syncCfg.conflict;
+    box.hidden = !c;
+    if(c){
+      var info = $("syncConflictInfo");
+      var t = syncTimeText(c.updatedAt);
+      if(info) info.textContent = "服务器版本 " + c.revision + (t ? "，服务器最后更新 " + t : "") + "。";
+      var why = $("syncConflictWhy");
+      if(why){
+        if(typeof syncCfg.baseRevision !== "number") why.textContent = "这台设备第一次连这个服务器，服务器上已经有一份不一样的数据。";
+        else if(!isObj(c.data)) why.textContent = "服务器上的数据被清空了，这台设备还有数据。";
+        else why.textContent = "这台设备和服务器在上次同步之后都改过。";
+      }
+    }
+  }
+}
+/* 根据配置推算静止时的状态（不在同步中时） */
+function syncIdleStatus(){
+  if(syncBusy) return;
+  if(!syncConfigured()){ syncSetStatus("off", "未开启"); return; }
+  if(syncCfg.conflict){ syncSetStatus("conflict", "有冲突 · 这台设备和服务器都改过，请在下面选一个"); return; }
+  if(syncCfg.lastResult === "offline"){ syncSetStatus("offline", "连不上" + (syncCfg.lastError ? " · " + syncCfg.lastError : "")); return; }
+  if(syncCfg.lastResult === "ok"){
+    var dirty = syncCfg.localSig !== syncLocalSig();
+    var t = syncTimeText(syncCfg.lastSyncAt);
+    syncSetStatus("ok", "已同步" + (t ? " · " + t : "") + (dirty ? "（之后本机又改过" + (syncCfg.auto ? "，稍后自动上传）" : "，点「立即同步」上传）") : ""));
+    return;
+  }
+  syncSetStatus("idle", "已填写，还没同步过 · 点「立即同步」");
+}
+
+/* ---------- 网络 ---------- */
+function syncRequest(method, body){
+  var ep = syncEndpointOf(syncCfg.url);
+  var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var timer = setTimeout(function(){ if(ctrl) ctrl.abort(); }, SYNC_TIMEOUT);
+  var opt = {
+    method: method,
+    headers: {"Authorization": "Bearer " + syncCfg.token},
+    cache: "no-store",
+    credentials: "omit",
+    mode: "cors"
+  };
+  if(ctrl) opt.signal = ctrl.signal;
+  if(body !== undefined){ opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  return fetch(ep, opt).then(function(res){
+    clearTimeout(timer);
+    return res.text().then(function(txt){
+      var j = null;
+      try { j = JSON.parse(txt); } catch(e){}
+      return {status: res.status, json: j};
+    });
+  }, function(err){
+    clearTimeout(timer);
+    var e = new Error("network");
+    e.network = true;
+    e.cause = err;
+    throw e;
+  });
+}
+function syncNetErrorText(){
+  var ep = syncEndpointOf(syncCfg.url);
+  if(location.protocol === "https:" && /^http:\/\//i.test(ep)) return "本页是 https，浏览器不让访问 http 的服务器，请给服务器配 https";
+  return "检查服务地址、网络，以及服务器是否允许本页跨域访问";
+}
+function syncHttpErrorText(r){
+  if(r.status === 401) return "同步口令不对";
+  if(r.status === 413) return "数据超过服务器 2MB 上限";
+  if(r.status === 404) return "地址不对（找不到 /api/state）";
+  return "服务器返回 " + r.status;
+}
+
+/* ---------- 结果处理 ---------- */
+function syncMarkSynced(revision, dataSig){
+  var ep = syncEndpointOf(syncCfg.url);
+  syncCfg.endpoint = ep;
+  syncCfg.baseRevision = revision;
+  syncCfg.localSig = dataSig;
+  syncCfg.lastSyncAt = new Date().toISOString();
+  syncCfg.lastResult = "ok";
+  syncCfg.lastError = "";
+  syncCfg.conflict = null;
+  syncSaveCfg();
+}
+function syncMarkOffline(msg){
+  syncCfg.lastResult = "offline";
+  syncCfg.lastError = msg || "";
+  syncSaveCfg();
+}
+function syncSetConflict(server){
+  syncCfg.conflict = {
+    revision: typeof server.revision === "number" ? server.revision : 0,
+    updatedAt: server.updatedAt || null,
+    data: isObj(server.data) ? server.data : null
+  };
+  syncCfg.lastResult = "conflict";
+  syncCfg.lastError = "";
+  syncSaveCfg();
+}
+/* 换了服务器地址：以前记的版本号作废 */
+function syncCheckEndpoint(){
+  var ep = syncEndpointOf(syncCfg.url);
+  if(syncCfg.endpoint && syncCfg.endpoint !== ep){
+    syncCfg.baseRevision = null;
+    syncCfg.localSig = "";
+    syncCfg.conflict = null;
+    syncCfg.lastResult = "";
+    syncCfg.lastError = "";
+  }
+  syncCfg.endpoint = ep;
+}
+
+/* 把服务器数据写进本机（和手工导入同一套整理逻辑） */
+function syncApplyRemote(data){
+  try { localStorage.setItem(SYNC_UNDO_KEY, JSON.stringify({at:new Date().toISOString(), data:syncDataOf(state)})); } catch(e){}
+  var s = fill(JSON.parse(JSON.stringify(data)), defaults());
+  if(!Array.isArray(s.timetable) || s.timetable.length !== 7) s.timetable = sampleTimetable();
+  for(var i=0;i<7;i++) if(!Array.isArray(s.timetable[i])) s.timetable[i] = [];
+  if(!Array.isArray(s.todos)) s.todos = [];
+  if(!Array.isArray(s.noticeLog)) s.noticeLog = [];
+  if(!Array.isArray(s.countdowns)) s.countdowns = [];
+  if(!Array.isArray(s.notes)) s.notes = [];
+  s.classRoster = cleanRoster(s.classRoster);
+  if(!isObj(s.classRosterInfo)) s.classRosterInfo = {};
+  applyRosterSeed(s);
+  s.classRoster = cleanRoster(s.classRoster);
+  stripSkinState(s);
+  delete s.__dirty;
+  state = s;
+  save(true);
+  if(appReady){
+    if(state.meta.pinEnabled) ssSet(UNLOCK_KEY,"1");   // 同手工导入：当前标签页保持解锁
+    enhanceDtInputs();
+    renderAll();
+  }
+}
+
+function syncPush(baseRevision){
+  var data = syncDataOf(state), sig = syncSig(data);
+  return syncRequest("PUT", {baseRevision: baseRevision, data: data}).then(function(r){
+    if(r.status === 200 && r.json && typeof r.json.revision === "number"){
+      syncMarkSynced(r.json.revision, sig);
+      return "pushed";
+    }
+    if(r.status === 409 && r.json){
+      // 上传途中服务器又被别的设备改了
+      if(isObj(r.json.data) && syncSig(r.json.data) === sig){ syncMarkSynced(r.json.revision, sig); return "same"; }
+      syncSetConflict(r.json);
+      return "conflict";
+    }
+    syncMarkOffline(syncHttpErrorText(r));
+    return "offline";
+  });
+}
+
+/* mode: "manual" 立即同步；"auto" 打开页面 / 保存后 */
+function syncRun(mode){
+  if(!syncConfigured()){
+    if(mode === "manual") toast(!syncCfg.url ? "先填服务地址" : "先填同步口令");
+    syncIdleStatus();
+    return Promise.resolve("off");
+  }
+  if(syncBusy){ syncAgain = true; return Promise.resolve("busy"); }
+  syncBusy = true;
+  syncCheckEndpoint();
+  syncSetStatus("busy", "同步中…");
+  var localSig = syncLocalSig();
+
+  function decide(server){
+    var srvRev = typeof server.revision === "number" ? server.revision : 0;
+    var srvHas = isObj(server.data);
+    var srvSig = srvHas ? syncSig(server.data) : "";
+    var base = (typeof syncCfg.baseRevision === "number") ? syncCfg.baseRevision : null;
+    if(!srvHas && srvRev === 0){
+      // 服务器还是空的。这台设备从没同步过 ⇒ 第一次上传；
+      // 同步过（base > 0）⇒ 服务器上的数据被清掉了，当作服务器改过，停下让用户选，不悄悄重传也不清空本机。
+      if(base === null || base === 0) return syncPush(0);
+      syncSetConflict(server); return "conflict";
+    }
+    if(srvSig === localSig){ syncMarkSynced(srvRev, localSig); return "same"; }   // 内容一样，不用传
+    if(base === null){
+      // 这台设备第一次连这个服务器，而服务器已有别的数据：不猜，让用户选
+      syncSetConflict(server); return "conflict";
+    }
+    var serverChanged = srvRev !== base;
+    var localChanged = localSig !== syncCfg.localSig;
+    if(serverChanged && localChanged){ syncSetConflict(server); return "conflict"; }
+    if(!serverChanged && !localChanged){ syncMarkSynced(srvRev, localSig); return "same"; }  // 只有天气缓存不同
+    if(serverChanged){
+      syncApplyRemote(server.data);
+      syncMarkSynced(srvRev, syncLocalSig());
+      return "pulled";
+    }
+    return syncPush(base);
+  }
+
+  return syncRequest("GET").then(function(r){
+    if(r.status === 200 && r.json && typeof r.json.revision === "number") return decide(r.json);
+    syncMarkOffline(syncHttpErrorText(r));
+    return "offline";
+  }).catch(function(){
+    syncMarkOffline(syncNetErrorText());
+    return "offline";
+  }).then(function(result){
+    syncBusy = false;
+    syncIdleStatus();
+    if(mode === "manual"){
+      if(result === "pushed") toast("已上传到服务器");
+      else if(result === "pulled") toast("已用服务器的数据更新本机");
+      else if(result === "same") toast("已同步，两边一致");
+      else if(result === "conflict") toast("有冲突：两边都改过，请选一个");
+      else if(result === "offline") toast("连不上服务器，本机数据不受影响");
+    } else if(result === "pulled"){
+      toast("已从服务器同步最新数据");
+    }
+    if(syncAgain){
+      syncAgain = false;
+      if(syncCfg.auto && !syncCfg.conflict) syncScheduleAuto();
+    }
+    return result;
+  });
+}
+
+/* 本机保存后：开了自动同步才防抖上传 */
+function syncOnLocalSaved(){
+  if(!syncCfg || !syncCfg.auto || !syncConfigured() || syncCfg.conflict) return;
+  syncScheduleAuto();
+}
+function syncScheduleAuto(){
+  if(syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(function(){
+    syncTimer = null;
+    if(!syncCfg.auto || !syncConfigured() || syncCfg.conflict) return;
+    if(syncCfg.localSig === syncLocalSig() && syncCfg.lastResult === "ok") return;  // 没变化
+    syncRun("auto");
+  }, SYNC_DEBOUNCE);
+}
+
+/* ---------- 冲突二选一 ---------- */
+function syncUseLocal(){
+  var c = syncCfg.conflict;
+  if(!c) return;
+  if(syncBusy) return;
+  syncBusy = true;
+  syncSetStatus("busy", "正在用这台设备的覆盖服务器…");
+  syncPush(c.revision).then(function(result){
+    syncBusy = false;
+    syncIdleStatus();
+    if(result === "pushed" || result === "same") toast("服务器已换成这台设备的数据");
+    else if(result === "conflict") toast("服务器刚刚又变了，请再选一次");
+    else toast("连不上服务器，冲突还在，两边数据都没动");
+  }, function(){
+    syncBusy = false; syncMarkOffline(syncNetErrorText()); syncIdleStatus();
+  });
+}
+function syncUseServer(){
+  var c = syncCfg.conflict;
+  if(!c || syncBusy) return;
+  if(!isObj(c.data)){
+    if(!window.confirm("服务器上现在没有数据。用服务器的会清空这台设备的数据（本机会留一份备份）。确定？")) return;
+    syncApplyRemote(defaults());
+    syncCfg.conflict = null;
+    syncCfg.baseRevision = c.revision;
+    syncCfg.localSig = syncLocalSig();
+    syncSaveCfg();
+    syncIdleStatus();
+    toast("已清空本机数据，之前的本机数据已留备份");
+    return;
+  }
+  syncApplyRemote(c.data);
+  // 以服务器这份为准；若服务器在这之后又变了，下次同步会再发现
+  syncMarkSynced(c.revision, syncSig(c.data));
+  // 本机整理（补默认字段等）可能让指纹和服务器原文不同，这里记本机实际存下的指纹
+  syncCfg.localSig = syncLocalSig();
+  syncSaveCfg();
+  syncIdleStatus();
+  toast("已用服务器的数据，之前的本机数据已留备份");
+}
+
+function syncOnAutoToggle(a){
+  if(!syncCfg) syncCfg = syncLoadCfg();
+  syncReadUrlToken();
+  syncCfg.auto = !!a.checked;
+  if(syncCfg.auto && !syncConfigured()){
+    syncCfg.auto = false; a.checked = false;
+    toast("先填服务地址和同步口令，再打开自动同步");
+  }
+  syncSaveCfg();
+  syncIdleStatus();
+  if(syncCfg.auto && !syncCfg.conflict) syncRun("auto");
+}
+function syncReadUrlToken(){
+  var u = $("syncUrl"), t = $("syncToken");
+  if(u) syncCfg.url = u.value.trim();
+  if(t) syncCfg.token = t.value.trim();
+  syncCheckEndpoint();
+  syncSaveCfg();
+}
+
+/* ---------- 设置页绑定 ---------- */
+function syncFillInputs(){
+  if($("syncUrl") && document.activeElement !== $("syncUrl")) $("syncUrl").value = syncCfg.url || "";
+  if($("syncToken") && document.activeElement !== $("syncToken")) $("syncToken").value = syncCfg.token || "";
+  if($("syncAuto")) $("syncAuto").checked = !!syncCfg.auto;
+}
+function syncBindInputs(){
+  var u = $("syncUrl"), t = $("syncToken"), a = $("syncAuto");
+  var box = $("syncServerBox");
+  if(!box || box._syncBound) return;     // 模板每次解锁都重新克隆；同一个节点只绑一次
+  box._syncBound = true;
+  function readUrlToken(){ syncReadUrlToken(); syncIdleStatus(); }
+  if(u) u.addEventListener("change", readUrlToken);
+  if(t) t.addEventListener("change", readUrlToken);
+  // 自动同步开关走 root 的 change 委托（case "syncAuto"），避免重复触发
+}
+function syncInit(){
+  syncCfg = syncLoadCfg();
+  syncCfg.endpoint = syncCfg.endpoint || "";
+  syncBindInputs();
+  syncFillInputs();
+  syncIdleStatus();
+  // 打开页面：开了自动同步就拉一次（上次留下的冲突不自动处理）
+  if(syncCfg.auto && syncConfigured() && !syncCfg.conflict) syncRun("auto");
 }
 
 /* ================= 路由（hash，不碰 ?sharecode） ================= */
@@ -1957,7 +2566,7 @@ function route(){
     });
     qsa('.subview[data-sub^="'+view+':"]').forEach(function(el){ el.hidden = el.getAttribute("data-sub") !== view + ":" + cur; });
   });
-  if(changed) window.scrollTo(0,0);
+  if(changed){ window.scrollTo(0,0); var mn = $("main"); if(mn && mn.scrollTop) mn.scrollTop = 0; renderView(v); }
   document.title = ({today:"今日",timetable:"课表",todos:"待办",settings:"设置"})[v] + " · 白sir 的个人助手";
 }
 
@@ -1966,6 +2575,8 @@ function onAction(el){
   var act = el.getAttribute("data-act"), id = el.getAttribute("data-id"), t;
   switch(act){
     case "wx-refresh": fetchWeather(); break;
+    case "cd-del": cdDel(id); break;
+    case "note-del": noteDel(id); break;
     case "sub": go(el.getAttribute("data-view-sub"), el.getAttribute("data-v")); break;
     /* 课表 */
     case "tt-scope": ui.ttScope = el.getAttribute("data-v"); renderTimetable(); break;
@@ -2068,6 +2679,9 @@ function onAction(el){
     case "lock-now": lockNow(); break;
     case "json-export": exportJSON(); break;
     case "json-import": $("jsonFile").click(); break;
+    case "sync-now": syncRun("manual"); break;
+    case "sync-use-local": syncUseLocal(); break;
+    case "sync-use-server": syncUseServer(); break;
   }
 }
 function bindEvents(){
@@ -2120,6 +2734,7 @@ function bindEvents(){
         var v = Math.max(1, Math.min(60, parseInt(el.value,10) || 20));
         state.settings.totalWeeks = v; el.value = v; save(); renderAll(); break;
       case "jsonFile": if(el.files && el.files[0]) importJSON(el.files[0]); el.value = ""; break;
+      case "syncAuto": syncOnAutoToggle(el); break;
       case "ttOnlyFile": if(el.files && el.files[0]) importTimetableOnly(el.files[0]); el.value = ""; break;
     }
     if(el.classList && el.classList.contains("ro-name")) rosterRename(+el.getAttribute("data-idx"), el.value);
@@ -2127,27 +2742,41 @@ function bindEvents(){
 }
 
 /* ================= 总渲染 / 启动 ================= */
+function renderView(view){
+  if(!appReady) return;
+  if(view === "today"){
+    renderHeader(); renderTodayTimetable(); renderSoon(); renderWeather(); renderTools();
+  } else if(view === "timetable"){
+    renderTimetable();
+  } else if(view === "todos"){
+    renderTodos(); renderReminders(); renderNoticeLog();
+  } else if(view === "settings"){
+    renderSettings(); renderRosterSummary();
+  }
+}
 function renderAll(){
   if(!appReady) return;
-  renderHeader(); renderTodayTimetable(); renderSoon(); renderWeather();
-  renderTimetable(); renderTodos(); renderReminders(); renderSettings(); renderNoticeLog(); renderRosterAll();
+  renderHeader(); renderTodayTimetable(); renderSoon(); renderWeather(); renderTools();
+  renderTimetable(); renderTodos(); renderReminders(); renderSettings(); renderNoticeLog(); renderRosterSummary();
 }
 function onResume(){
   if(!appReady || document.visibilityState === "hidden") return;
   var prev = TODAY_KEY; setToday();
   if(prev !== TODAY_KEY){ renderAll(); }   // 跨过零点：自动换成新的一天
-  else { renderHeader(); renderTodayTimetable(); renderSoon(); }
+  else { renderHeader(); renderTodayTimetable(); renderSoon(); renderTools(); }
   if(weatherIsStale()) fetchWeather();
 }
 /* 跟随系统深浅色：CSS 用 prefers-color-scheme 自动切；这里只同步浏览器 / 状态栏的 theme-color */
-var THEME_COLOR = {light:"#eef5f3", dark:"#0b1b19"};
+var THEME_COLOR = {light:"#edeae2", dark:"#0a0a0a"};
 function syncThemeColor(){
   var dark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
   qsa('meta[name="theme-color"]').forEach(function(m){ m.setAttribute("content", dark ? THEME_COLOR.dark : THEME_COLOR.light); });
   document.documentElement.setAttribute("data-scheme", dark ? "dark" : "light");
 }
 function boot(){
-  state = load(); save();   // 落盘一次性迁移结果（含删除护肤字段）
+  state = load();
+  if(state.__dirty){ delete state.__dirty; save(true); }
+  else { delete state.__dirty; try { _lastSavedJson = JSON.stringify(state); } catch(e){} }
   if($("tdTitle")) $("tdTitle").addEventListener("input", suggestTdCollect);
   if($("tdType")) $("tdType").addEventListener("change", function(){ updateLeadHint(); suggestTdCollect(); });
   if($("tdCollect")) $("tdCollect").addEventListener("change", function(){ tdCollectTouched = true; });
@@ -2156,6 +2785,7 @@ function boot(){
   $("pinInput").addEventListener("input", function(){ if(/^\d{4}$/.test(this.value)) tryUnlock(); });
   window.addEventListener("hashchange", route);
   document.addEventListener("visibilitychange", onResume);
+  window.addEventListener("pagehide", function(){ if(_savePending) flushSave(); });
   window.addEventListener("pageshow", function(e){ if(e.persisted) onResume(); });
   document.addEventListener("keydown", function(e){
     if(e.key !== "Escape") return;
@@ -2169,6 +2799,7 @@ function boot(){
   }
   setInterval(onResume, 5*60000);
   if(isUnlocked()) unlockApp(); else showLock();
+  syncInit();
   if("serviceWorker" in navigator && /^https?:$/.test(location.protocol)){
     navigator.serviceWorker.register("sw.js?sharecode=" + SHARECODE, {scope:"./"}).catch(function(){});
   }
